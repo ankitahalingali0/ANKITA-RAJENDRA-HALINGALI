@@ -14,8 +14,6 @@ export function FinancialHealthView() {
   const [other, setOther] = useState('5000');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-
-  // Stress test inputs
   const [incomeShockPct, setIncomeShockPct] = useState(15);
 
   useEffect(() => {
@@ -69,7 +67,6 @@ export function FinancialHealthView() {
       return {
         label: 'Income Needed',
         tone: 'text-slate-600 dark:text-slate-300',
-        desc: 'Enter your monthly net income to compute your Debt-to-Income ratio and financial health score.',
         Icon: Info,
       };
     }
@@ -77,7 +74,6 @@ export function FinancialHealthView() {
       return {
         label: 'Healthy (< 30%)',
         tone: 'text-emerald-700 dark:text-emerald-400',
-        desc: 'Your debt obligations are comfortably covered with strong headroom for savings or prepayments.',
         Icon: CheckCircle2,
       };
     }
@@ -85,14 +81,12 @@ export function FinancialHealthView() {
       return {
         label: 'Moderate (30%–45%)',
         tone: 'text-amber-600 dark:text-amber-400',
-        desc: 'Debt service takes a noticeable share of income. Avoid taking new short-term debt and prioritize high-APR loans.',
         Icon: Info,
       };
     }
     return {
       label: 'High Strain (> 45%)',
       tone: 'text-red-600 dark:text-red-400',
-      desc: 'Debt obligations exceed recommended thresholds. Focus on refinancing high-cost debt and trimming discretionary spending.',
       Icon: AlertTriangle,
     };
   }, [numIncome, dtiRatio]);
@@ -120,15 +114,15 @@ export function FinancialHealthView() {
   const tips = [
     {
       title: 'Keep Debt-to-Income (DTI) under 35%',
-      body: 'Lenders evaluate your total monthly EMI burden relative to net monthly income. Keeping DTI below 35% preserves cash-flow resilience.',
+      body: 'Lenders evaluate total monthly EMIs against net monthly income. Keeping DTI under 35% preserves credit eligibility and cash-flow safety.',
     },
     {
       title: 'Maintain a 3–6 Month EMI Emergency Buffer',
-      body: 'Keep at least 3 months of living costs and loan EMIs liquid before making aggressive lump-sum prepayments.',
+      body: 'Keep 3 to 6 months of living expenses and loan EMIs in liquid reserves before committing excess funds to lump-sum prepayments.',
     },
     {
       title: 'Target High-Interest Loans Across Bank Types',
-      body: 'Unsecured personal or higher-rate cooperative term loans typically cost more than secured home loans. Prioritize them first.',
+      body: 'Unsecured personal or cooperative business loans generally carry higher APR than secured home loans. Prioritize them first.',
     },
   ];
 
@@ -136,24 +130,14 @@ export function FinancialHealthView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-          Financial Risk Analysis &amp; Health Score
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Transparent financial health scoring, debt-to-income analysis, EMI burden stress testing, and expense tracking.
-        </p>
-      </div>
-
-      {/* Top Risk & Score Indicators */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Financial Health Score</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#0F2744] dark:text-blue-300">
             {healthScore.totalScore} / 100
           </div>
           <div className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-            <ShieldAlert className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+            <ShieldAlert className="w-3.5 h-3.5 text-[#0F2744] dark:text-blue-300" />
             {healthScore.riskLevel}
           </div>
         </div>
@@ -194,10 +178,9 @@ export function FinancialHealthView() {
         </div>
       </div>
 
-      {/* Score Breakdown + Stress Test */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
+          <h2 className="text-base font-bold text-[#0F2744] dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
             Health Score Pillar Breakdown
           </h2>
           <div className="space-y-4">
@@ -211,7 +194,7 @@ export function FinancialHealthView() {
                 </div>
                 <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden">
                   <div
-                    className="h-full bg-emerald-700"
+                    className="h-full bg-[#0F2744] dark:bg-blue-500"
                     style={{ width: `${(p.score / p.max) * 100}%` }}
                   />
                 </div>
@@ -221,11 +204,11 @@ export function FinancialHealthView() {
         </div>
 
         <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
-            Income Shock Stress Test
+          <h2 className="text-base font-bold text-[#0F2744] dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
+            Quick Income Sensitivity Check
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Simulate how an unexpected income reduction affects your monthly EMI coverage.
+            Simulate how an income change immediately impacts your DTI ratio.
           </p>
           <div>
             <div className="flex justify-between text-xs mb-1">
@@ -239,7 +222,7 @@ export function FinancialHealthView() {
               step={5}
               value={incomeShockPct}
               onChange={(e) => setIncomeShockPct(Number(e.target.value))}
-              className="w-full accent-emerald-800"
+              className="w-full accent-[#0F2744]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4 pt-2 text-xs font-mono tabular-nums">
@@ -263,14 +246,13 @@ export function FinancialHealthView() {
         </div>
       </div>
 
-      {/* Income & Expenses Editor + Tips */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
           onSubmit={handleSave}
           className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
         >
           <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
               Monthly Income &amp; Expenses
             </h2>
             {savedNotice && (
@@ -359,7 +341,7 @@ export function FinancialHealthView() {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Saving...' : 'Save Cash Flow Profile'}
@@ -368,8 +350,8 @@ export function FinancialHealthView() {
 
         <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
           <div className="flex items-center gap-2 pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
-            <BookOpen className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <BookOpen className="w-4 h-4 text-[#0F2744] dark:text-blue-300" />
+            <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
               Risk Mitigation Guidelines
             </h2>
           </div>

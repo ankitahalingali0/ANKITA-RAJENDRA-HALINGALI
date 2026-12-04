@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   Download,
   Eye,
   FileText,
-  KeyRound,
-  LogOut,
   PlusCircle,
-  Save,
   ScanText,
   Trash2,
   Upload,
@@ -15,12 +13,12 @@ import {
 import { useAppData, type LoanInput } from '../context/AppDataContext';
 import type {
   BankCategory,
-  CurrencyCode,
   DocumentCategory,
   LoanDocument,
   OcrExtractedData,
 } from '../types';
-import { CURRENCY_META, formatCurrency } from '../utils/finance';
+import { formatCurrency } from '../utils/finance';
+import { generateClosureCertificatePdf } from '../utils/exports';
 
 function parseOcrSummary(raw?: string): OcrExtractedData | null {
   if (!raw) return null;
@@ -54,8 +52,10 @@ interface DocumentsVaultViewProps {
 
 export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) {
   const {
+    profile,
     loans,
     documents,
+    closureCertificates,
     currency,
     getIdToken,
     uploadLoanDocument,
@@ -81,6 +81,7 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
     }
   }, [loans, loanId]);
 
+  const loanMap = useMemo(() => new Map(loans.map((l) => [l.id, l])), [loans]);
   const loanNameMap = useMemo(() => new Map(loans.map((l) => [l.id, l.name])), [loans]);
 
   const filteredDocs = useMemo(() => {
@@ -233,16 +234,16 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-          Document Intelligence &amp; Vault
+        <h1 className="text-xl font-bold text-[#0F2744] dark:text-white">
+          Document Intelligence, Digital Vault &amp; Closure NOCs
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Store sanction letters, repayment receipts, and statements with AI OCR field extraction and loan prefill.
+          Store sanction letters, repayment receipts, and statements with AI OCR field extraction and Closure Certificate archives.
         </p>
       </div>
 
       {statusMsg && (
-        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
+        <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-[#0F2744] dark:text-blue-200">
           {statusMsg}
         </div>
       )}
@@ -254,12 +255,11 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Upload Form */}
         <form
           onSubmit={handleFileUpload}
           className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 self-start"
         >
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
             Upload &amp; Scan Document
           </h2>
 
@@ -332,7 +332,7 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
               type="checkbox"
               checked={autoExtractOcr}
               onChange={(e) => setAutoExtractOcr(e.target.checked)}
-              className="rounded accent-emerald-800"
+              className="rounded accent-[#0F2744]"
             />
             Run AI OCR extraction automatically on upload
           </label>
@@ -340,194 +340,203 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
           <button
             type="submit"
             disabled={uploading || loans.length === 0}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors disabled:opacity-60"
           >
             <Upload className="w-4 h-4" />
             {uploading ? 'Processing & Uploading...' : 'Upload to Vault'}
           </button>
         </form>
 
-        {/* Stored Documents List */}
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Organized Loan Documents ({filteredDocs.length})
-            </h2>
+        <div className="lg:col-span-8 space-y-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
+                Organized Loan Documents ({filteredDocs.length})
+              </h2>
 
-            <select
-              value={filterLoanId}
-              onChange={(e) => setFilterLoanId(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-            >
-              <option value="all">All Loans</option>
-              {loans.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {filteredDocs.length === 0 ? (
-            <div className="py-12 text-center">
-              <FileText className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
-              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">No documents stored yet</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Upload sanction letters, repayment receipts, or statements to extract loan terms via AI OCR.
-              </p>
+              <select
+                value={filterLoanId}
+                onChange={(e) => setFilterLoanId(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                <option value="all">All Loans</option>
+                {loans.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredDocs.map((docItem) => {
-                const ocr = parseOcrSummary(docItem.ocrSummary);
-                const isExtracting = extractingId === docItem.id;
 
-                return (
-                  <div key={docItem.id} className="py-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                          {docItem.title}
+            {filteredDocs.length === 0 ? (
+              <div className="py-12 text-center">
+                <FileText className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">No documents stored yet</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Upload sanction letters, repayment receipts, or statements to extract loan terms via AI OCR.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredDocs.map((docItem) => {
+                  const ocr = parseOcrSummary(docItem.ocrSummary);
+                  const isExtracting = extractingId === docItem.id;
+
+                  return (
+                    <div key={docItem.id} className="py-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {docItem.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
+                            {docItem.category} · {loanNameMap.get(docItem.loanId) || 'Loan'} ·{' '}
+                            <span className="font-mono">{(docItem.fileSize / 1024).toFixed(1)} KB</span>
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {docItem.category} · {loanNameMap.get(docItem.loanId) || 'Loan'} ·{' '}
-                          <span className="font-mono">{(docItem.fileSize / 1024).toFixed(1)} KB</span>
-                        </div>
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={isExtracting}
-                          onClick={() => handleExtractExisting(docItem)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg disabled:opacity-60"
-                        >
-                          <ScanText className="w-3.5 h-3.5" />
-                          {isExtracting ? 'Scanning...' : ocr ? 'Re-scan OCR' : 'Extract OCR'}
-                        </button>
-
-                        {(docItem.mimeType.startsWith('image/') || docItem.mimeType === 'application/pdf') && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => setPreviewDoc(docItem)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg"
+                            disabled={isExtracting}
+                            onClick={() => handleExtractExisting(docItem)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0F2744] dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg disabled:opacity-60"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            Preview
+                            <ScanText className="w-3.5 h-3.5" />
+                            {isExtracting ? 'Scanning...' : ocr ? 'Re-scan OCR' : 'Extract OCR'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadDoc(docItem)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Download
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteLoanDocument(docItem.id)}
-                          aria-label="Delete document"
-                          className="p-1.5 text-slate-400 hover:text-red-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
 
-                    {ocr && (
-                      <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                            Extracted Document Intelligence
-                          </span>
-                          {onApplyOcrLoan && (ocr.lenderName || (ocr.principalOrAmount ?? 0) > 0) && (
+                          {(docItem.mimeType.startsWith('image/') || docItem.mimeType === 'application/pdf') && (
                             <button
                               type="button"
-                              onClick={() => handleApplyToLoan(docItem, ocr)}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:underline"
+                              onClick={() => setPreviewDoc(docItem)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg"
                             >
-                              <PlusCircle className="w-3.5 h-3.5" />
-                              Create Loan from OCR
+                              <Eye className="w-3.5 h-3.5" />
+                              Preview
                             </button>
                           )}
-                        </div>
-
-                        {ocr.summary && (
-                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {ocr.summary}
-                          </p>
-                        )}
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
-                          {ocr.lenderName && (
-                            <div>
-                              <span className="text-slate-500 block">Lender</span>
-                              <span className="font-semibold text-slate-900 dark:text-white">
-                                {ocr.lenderName} ({ocr.bankCategory || 'Bank'})
-                              </span>
-                            </div>
-                          )}
-                          {(ocr.principalOrAmount ?? 0) > 0 && (
-                            <div>
-                              <span className="text-slate-500 block">Amount</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {formatCurrency(ocr.principalOrAmount || 0, currency)}
-                              </span>
-                            </div>
-                          )}
-                          {(ocr.interestRate ?? 0) > 0 && (
-                            <div>
-                              <span className="text-slate-500 block">Interest Rate</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {ocr.interestRate}% APR
-                              </span>
-                            </div>
-                          )}
-                          {(ocr.emiAmount ?? 0) > 0 && (
-                            <div>
-                              <span className="text-slate-500 block">Monthly EMI</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {formatCurrency(ocr.emiAmount || 0, currency)}
-                              </span>
-                            </div>
-                          )}
-                          {(ocr.tenureMonths ?? 0) > 0 && (
-                            <div>
-                              <span className="text-slate-500 block">Tenure</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {ocr.tenureMonths} months
-                              </span>
-                            </div>
-                          )}
-                          {(ocr.accountNumber || ocr.referenceNumber) && (
-                            <div>
-                              <span className="text-slate-500 block">Account / Ref</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {ocr.accountNumber || ocr.referenceNumber}
-                              </span>
-                            </div>
-                          )}
-                          {ocr.documentDate && (
-                            <div>
-                              <span className="text-slate-500 block">Document Date</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                                {ocr.documentDate}
-                              </span>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadDoc(docItem)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteLoanDocument(docItem.id)}
+                            aria-label="Delete document"
+                            className="p-1.5 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
-                    )}
+
+                      {ocr && (
+                        <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#0F2744] dark:text-blue-300">
+                              Extracted Document Intelligence
+                            </span>
+                            {onApplyOcrLoan && (ocr.lenderName || (ocr.principalOrAmount ?? 0) > 0) && (
+                              <button
+                                type="button"
+                                onClick={() => handleApplyToLoan(docItem, ocr)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F2744] dark:text-blue-300 hover:underline"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5" />
+                                Create Loan from OCR
+                              </button>
+                            )}
+                          </div>
+
+                          {ocr.summary && (
+                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {ocr.summary}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+                            {ocr.lenderName && (
+                              <div>
+                                <span className="text-slate-500 block">Lender</span>
+                                <span className="font-semibold text-slate-900 dark:text-white">
+                                  {ocr.lenderName} ({ocr.bankCategory || 'Bank'})
+                                </span>
+                              </div>
+                            )}
+                            {(ocr.principalOrAmount ?? 0) > 0 && (
+                              <div>
+                                <span className="text-slate-500 block">Amount</span>
+                                <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                  {formatCurrency(ocr.principalOrAmount || 0, currency)}
+                                </span>
+                              </div>
+                            )}
+                            {(ocr.interestRate ?? 0) > 0 && (
+                              <div>
+                                <span className="text-slate-500 block">Interest Rate</span>
+                                <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                  {ocr.interestRate}% APR
+                                </span>
+                              </div>
+                            )}
+                            {(ocr.emiAmount ?? 0) > 0 && (
+                              <div>
+                                <span className="text-slate-500 block">Monthly EMI</span>
+                                <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                  {formatCurrency(ocr.emiAmount || 0, currency)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {closureCertificates.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+              <div className="flex items-center gap-2 pb-3 border-b border-slate-200 dark:border-slate-800 mb-3">
+                <Award className="w-4 h-4 text-[#0F2744] dark:text-blue-300" />
+                <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
+                  Closure Certificates &amp; NOC Archive ({closureCertificates.length})
+                </h2>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {closureCertificates.map((c) => (
+                  <div key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {loanNameMap.get(c.loanId) || c.loanId} · {c.lenderName}
+                      </div>
+                      <div className="font-mono text-slate-500">
+                        NOC #{c.certificateNo} · {c.closureDate} · {c.nocStatus}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => generateClosureCertificatePdf(profile, c, loanMap.get(c.loanId), currency)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download NOC PDF
+                    </button>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Preview Modal */}
       {previewDoc && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -562,308 +571,6 @@ export function DocumentsVaultView({ onApplyOcrLoan }: DocumentsVaultViewProps) 
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-export function AccountSecurityView() {
-  const {
-    user,
-    profile,
-    saveProfile,
-    changeUserPassword,
-    sendForgotPassword,
-    logout,
-  } = useAppData();
-
-  const [displayName, setDisplayName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [currency, setCurrency] = useState<CurrencyCode>('INR');
-  const [emailRemindersEnabled, setEmailRemindersEnabled] = useState(true);
-  const [reminderDaysBefore, setReminderDaysBefore] = useState('5');
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileMsg, setProfileMsg] = useState<string | null>(null);
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [pwMsg, setPwMsg] = useState<string | null>(null);
-  const [pwErr, setPwErr] = useState<string | null>(null);
-  const [savingPw, setSavingPw] = useState(false);
-
-  useEffect(() => {
-    if (profile) {
-      setDisplayName(profile.displayName || '');
-      setPhone(profile.phone || '');
-      setCurrency(profile.currency || 'INR');
-      setEmailRemindersEnabled(Boolean(profile.emailRemindersEnabled));
-      setReminderDaysBefore(String(profile.reminderDaysBefore ?? 5));
-    }
-  }, [profile]);
-
-  const hasPasswordProvider = Boolean(
-    user?.providerData?.some((p) => p.providerId === 'password')
-  );
-
-  const handleProfileSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingProfile(true);
-    setProfileMsg(null);
-    try {
-      await saveProfile({
-        displayName: displayName.trim() || 'Account Holder',
-        phone: phone.trim(),
-        currency,
-        emailRemindersEnabled,
-        reminderDaysBefore: Math.min(30, Math.max(1, Number(reminderDaysBefore) || 5)),
-      });
-      setProfileMsg('Profile and notification preferences updated.');
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
-  const handlePasswordChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwErr(null);
-    setPwMsg(null);
-    if (newPassword.length < 6) {
-      setPwErr('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwErr('New passwords do not match.');
-      return;
-    }
-    setSavingPw(true);
-    try {
-      await changeUserPassword(currentPassword, newPassword);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPwMsg('Password changed successfully.');
-    } catch (err) {
-      setPwErr(err instanceof Error ? err.message : 'Failed to update password.');
-    } finally {
-      setSavingPw(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Profile &amp; Account Security
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Manage personal details, currency formatting, EMI reminder lead time, and password security.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={logout}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign Out
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Profile Form */}
-        <form
-          onSubmit={handleProfileSave}
-          className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
-        >
-          <h2 className="text-base font-bold text-slate-900 dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
-            User Profile &amp; Preferences
-          </h2>
-
-          {profileMsg && (
-            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
-              {profileMsg}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
-            <input
-              type="text"
-              required
-              maxLength={100}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
-            <input
-              type="email"
-              disabled
-              value={profile?.email || user?.email || ''}
-              className="w-full px-3 py-2 text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Phone Number</label>
-              <input
-                type="tel"
-                maxLength={30}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Optional"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Display Currency</label>
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-              >
-                {(Object.keys(CURRENCY_META) as CurrencyCode[]).map((c) => (
-                  <option key={c} value={c}>
-                    {CURRENCY_META[c].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="pt-2 space-y-3 border-t border-slate-200 dark:border-slate-800">
-            <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={emailRemindersEnabled}
-                onChange={(e) => setEmailRemindersEnabled(e.target.checked)}
-                className="rounded accent-emerald-800"
-              />
-              Enable automatic monthly EMI reminder alerts
-            </label>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Upcoming Reminder Window (Days Before Due Date)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={reminderDaysBefore}
-                onChange={(e) => setReminderDaysBefore(e.target.value)}
-                className="w-32 px-3 py-1.5 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={savingProfile}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
-          >
-            <Save className="w-4 h-4" />
-            {savingProfile ? 'Saving...' : 'Save Profile'}
-          </button>
-        </form>
-
-        {/* Password & Security */}
-        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
-            Password &amp; Authentication
-          </h2>
-
-          {hasPasswordProvider ? (
-            <form onSubmit={handlePasswordChange} className="space-y-4">
-              {pwErr && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                  {pwErr}
-                </div>
-              )}
-              {pwMsg && (
-                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
-                  {pwMsg}
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Current Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Confirm New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={savingPw}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
-                >
-                  <KeyRound className="w-4 h-4" />
-                  {savingPw ? 'Updating...' : 'Change Password'}
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (user?.email) {
-                      await sendForgotPassword(user.email);
-                      setPwMsg('Password reset link sent to your email.');
-                    }
-                  }}
-                  className="text-xs font-medium text-emerald-800 dark:text-emerald-400 hover:underline"
-                >
-                  Send password reset email instead
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              <p>
-                You are signed in using Google Authentication (<strong className="text-slate-900 dark:text-slate-100">{user?.email}</strong>). Your credentials and password security are managed directly by Google.
-              </p>
-              <p>
-                Firestore security rules verify your identity token and isolate every loan, EMI payment, offer, and uploaded document strictly to your account ID.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

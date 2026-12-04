@@ -5,6 +5,7 @@ import type { LoanType, RateType } from '../types';
 import {
   buildAmortizationSchedule,
   calculateEMI,
+  computeBalanceTransfer,
   computePortfolioPredictions,
   formatCurrency,
   getTodayIso,
@@ -13,7 +14,7 @@ import {
 } from '../utils/finance';
 import { exportAmortizationCsv } from '../utils/exports';
 
-type CalcTab = 'emi' | 'prepayment' | 'predictions' | 'rates' | 'multiloan';
+type CalcTab = 'emi' | 'prepayment' | 'predictions' | 'rates' | 'transfer' | 'multiloan';
 
 export function CalculatorsView() {
   const { loanMetrics, offers, currency, addLoanOffer, deleteLoanOffer } = useAppData();
@@ -55,6 +56,15 @@ export function CalculatorsView() {
 
   // L. Multi-Loan Comparison priority mode
   const [priorityMode, setPriorityMode] = useState<'avalanche' | 'snowball'>('avalanche');
+
+  // Balance Transfer Calculator state
+  const [btLoanId, setBtLoanId] = useState<string>('custom');
+  const [btPrincipal, setBtPrincipal] = useState(2500000);
+  const [btCurrentRate, setBtCurrentRate] = useState(9.75);
+  const [btRemMonths, setBtRemMonths] = useState(144);
+  const [btNewRate, setBtNewRate] = useState(8.4);
+  const [btPenaltyPct, setBtPenaltyPct] = useState(1.0);
+  const [btProcFee, setBtProcFee] = useState(10000);
 
   const emiValue = useMemo(() => calculateEMI(principal, rate, tenureMonths), [principal, rate, tenureMonths]);
   const schedule = useMemo(
@@ -118,6 +128,18 @@ export function CalculatorsView() {
     return [...activeLoans].sort((a, b) => b.loan.interestRate - a.loan.interestRate)[0];
   }, [activeLoans]);
 
+  const selectedBtLoan = useMemo(
+    () => activeLoans.find((m) => m.loan.id === btLoanId) || null,
+    [activeLoans, btLoanId]
+  );
+
+  const btResult = useMemo(() => {
+    const p = selectedBtLoan ? selectedBtLoan.remainingBalance : btPrincipal;
+    const r = selectedBtLoan ? selectedBtLoan.loan.interestRate : btCurrentRate;
+    const m = selectedBtLoan ? Math.max(1, selectedBtLoan.remainingInstallmentsCount) : btRemMonths;
+    return computeBalanceTransfer(p, r, m, btNewRate, btPenaltyPct, btProcFee);
+  }, [selectedBtLoan, btPrincipal, btCurrentRate, btRemMonths, btNewRate, btPenaltyPct, btProcFee]);
+
   const maxTimelineEmi = Math.max(
     1,
     ...(portfolioPrediction.timeline.map((t) => t.monthlyEmiBurden) || [1])
@@ -127,11 +149,11 @@ export function CalculatorsView() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Calculators &amp; Smart Predictions
+          <h1 className="text-xl font-bold text-[#0F2744] dark:text-white">
+            Calculators, Balance Transfer &amp; Smart Predictions
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            EMI schedules, prepayment savings, debt-free &amp; future EMI burden predictions, and multi-loan priority.
+            EMI schedules, prepayment savings, debt-free forecasts, bank balance transfers, and multi-loan priority.
           </p>
         </div>
 
@@ -141,6 +163,7 @@ export function CalculatorsView() {
             { id: 'prepayment', label: 'Prepayment Planner' },
             { id: 'predictions', label: 'Smart Predictions' },
             { id: 'rates', label: 'Rates & Offers' },
+            { id: 'transfer', label: 'Balance Transfer' },
             { id: 'multiloan', label: 'Multi-Loan Compare' },
           ].map((t) => (
             <button
@@ -149,7 +172,7 @@ export function CalculatorsView() {
               onClick={() => setSubTab(t.id as CalcTab)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 subTab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
               }`}
             >
@@ -182,7 +205,7 @@ export function CalculatorsView() {
                   step={50000}
                   value={principal}
                   onChange={(e) => setPrincipal(Number(e.target.value))}
-                  className="w-full accent-emerald-800"
+                  className="w-full accent-[#0F2744]"
                 />
                 <input
                   type="number"
@@ -205,7 +228,7 @@ export function CalculatorsView() {
                   step={0.05}
                   value={rate}
                   onChange={(e) => setRate(Number(e.target.value))}
-                  className="w-full accent-emerald-800"
+                  className="w-full accent-[#0F2744]"
                 />
                 <input
                   type="number"
@@ -232,7 +255,7 @@ export function CalculatorsView() {
                   step={6}
                   value={tenureMonths}
                   onChange={(e) => setTenureMonths(Number(e.target.value))}
-                  className="w-full accent-emerald-800"
+                  className="w-full accent-[#0F2744]"
                 />
                 <input
                   type="number"
@@ -275,7 +298,7 @@ export function CalculatorsView() {
                   </div>
                   <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden flex">
                     <div
-                      className="bg-emerald-700 h-full"
+                      className="bg-[#0F2744] dark:bg-blue-500 h-full"
                       style={{ width: `${(principal / Math.max(1, totalRepayment)) * 100}%` }}
                     />
                     <div
@@ -642,7 +665,7 @@ export function CalculatorsView() {
                         </div>
                         <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden">
                           <div
-                            className="h-full bg-emerald-700"
+                            className="h-full bg-[#0F2744] dark:bg-blue-500"
                             style={{ width: `${(pt.monthlyEmiBurden / maxTimelineEmi) * 100}%` }}
                           />
                         </div>
@@ -702,7 +725,7 @@ export function CalculatorsView() {
                       onChange={(e) => setOfferLoanType(e.target.value as LoanType)}
                       className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                     >
-                      {(['Home', 'Personal', 'Vehicle', 'Education', 'Gold', 'Other'] as LoanType[]).map((t) => (
+                      {(['Home', 'Personal', 'Business', 'Vehicle', 'Education', 'Gold', 'Other'] as LoanType[]).map((t) => (
                         <option key={t} value={t}>{t}</option>
                       ))}
                     </select>
@@ -768,7 +791,7 @@ export function CalculatorsView() {
                 </div>
                 <button
                   type="submit"
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
                 >
                   <Plus className="w-4 h-4" />
                   Save Offer
@@ -934,6 +957,167 @@ export function CalculatorsView() {
                     : 'Floating rate saves more under this scenario'}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BALANCE TRANSFER CALCULATOR */}
+      {subTab === 'transfer' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#0F2744] dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
+              Loan Balance Transfer Inputs
+            </h2>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Existing Loan to Refinance
+              </label>
+              <select
+                value={btLoanId}
+                onChange={(e) => setBtLoanId(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                <option value="custom">Custom Loan Balance</option>
+                {activeLoans.map((m) => (
+                  <option key={m.loan.id} value={m.loan.id}>
+                    {m.loan.name} ({m.loan.lenderName} · {m.loan.interestRate}%)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {btLoanId === 'custom' && (
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Balance</label>
+                  <input
+                    type="number"
+                    min={1000}
+                    value={btPrincipal}
+                    onChange={(e) => setBtPrincipal(Math.max(1000, Number(e.target.value) || 0))}
+                    className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Current APR</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={btCurrentRate}
+                    onChange={(e) => setBtCurrentRate(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Rem Months</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={btRemMonths}
+                    onChange={(e) => setBtRemMonths(Math.max(1, Number(e.target.value) || 12))}
+                    className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">New Bank APR (%)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={btNewRate}
+                  onChange={(e) => setBtNewRate(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Foreclosure (%)</label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min={0}
+                  value={btPenaltyPct}
+                  onChange={(e) => setBtPenaltyPct(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Processing Fee</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={btProcFee}
+                  onChange={(e) => setBtProcFee(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full px-2.5 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
+                  Refinance Net Benefit &amp; Break-Even
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Evaluates foreclosure penalties + new bank fees against total interest reduction.
+                </p>
+              </div>
+              <span
+                className={`text-xs font-bold font-mono ${
+                  btResult.recommended ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'
+                }`}
+              >
+                {btResult.recommended ? 'Transfer Beneficial' : 'Keep Existing Loan'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono tabular-nums">
+              <div>
+                <span className="font-sans text-slate-500 block">Current EMI</span>
+                <strong className="text-base text-slate-900 dark:text-white">
+                  {formatCurrency(btResult.currentMonthlyEmi, currency)}
+                </strong>
+              </div>
+              <div>
+                <span className="font-sans text-slate-500 block">New Bank EMI</span>
+                <strong className="text-base text-[#0F2744] dark:text-blue-300">
+                  {formatCurrency(btResult.newMonthlyEmi, currency)}
+                </strong>
+              </div>
+              <div>
+                <span className="font-sans text-slate-500 block">Switching Fees</span>
+                <strong className="text-base text-amber-600">
+                  {formatCurrency(btResult.switchingCosts, currency)}
+                </strong>
+              </div>
+              <div>
+                <span className="font-sans text-slate-500 block">Break-Even Time</span>
+                <strong className="text-base text-slate-900 dark:text-white">
+                  {btResult.breakEvenMonths} mo
+                </strong>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#0F2744] dark:text-blue-200">
+                Net Lifetime Savings (After All Switching Costs)
+              </span>
+              <span
+                className={`text-lg font-bold font-mono tabular-nums ${
+                  btResult.netInterestSavings > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {btResult.netInterestSavings > 0 ? '+' : ''}
+                {formatCurrency(btResult.netInterestSavings, currency)}
+              </span>
             </div>
           </div>
         </div>

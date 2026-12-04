@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { LoanInput } from '../context/AppDataContext';
+import { useAppData, type LoanInput } from '../context/AppDataContext';
 import type { BankCategory, CurrencyCode, Loan, LoanStatus, LoanType, RateType } from '../types';
 import { calculateEMI, formatCurrency, getTodayIso } from '../utils/finance';
 
@@ -13,7 +13,7 @@ interface LoanFormModalProps {
   onSave: (input: LoanInput) => Promise<void>;
 }
 
-const LOAN_TYPES: LoanType[] = ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Other'];
+const LOAN_TYPES: LoanType[] = ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Business', 'Other'];
 const BANK_CATEGORIES: BankCategory[] = ['National', 'Private', 'Cooperative', 'NBFC / Other'];
 const RATE_TYPES: RateType[] = ['Fixed', 'Floating'];
 
@@ -25,6 +25,8 @@ export function LoanFormModal({
   onClose,
   onSave,
 }: LoanFormModalProps) {
+  const { banks } = useAppData();
+
   const [name, setName] = useState('');
   const [loanType, setLoanType] = useState<LoanType>('Home');
   const [bankCategory, setBankCategory] = useState<BankCategory>('National');
@@ -96,6 +98,13 @@ export function LoanFormModal({
     Number(tenureMonths) || 1
   );
 
+  const handleBankPick = (bankId: string) => {
+    const found = banks.find((b) => b.id === bankId);
+    if (!found) return;
+    setLenderName(found.bankName);
+    setBankCategory(found.bankCategory);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -151,11 +160,11 @@ export function LoanFormModal({
       <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 my-8">
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-lg font-bold text-[#0F2744] dark:text-white">
               {editingLoan ? 'Edit Loan Details' : 'Add New Bank Loan'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select bank sector (National, Private, Cooperative) and terms to track EMIs.
+              Supports Home, Personal, Education, Vehicle, Gold, and Business loans across bank sectors.
             </p>
           </div>
           <button
@@ -175,6 +184,28 @@ export function LoanFormModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {banks.length > 0 && (
+            <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#0F2744] dark:text-blue-200">
+                Quick-fill from Bank Directory:
+              </span>
+              <select
+                defaultValue=""
+                onChange={(e) => handleBankPick(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-blue-200 dark:border-blue-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
+              >
+                <option value="" disabled>
+                  Select saved bank...
+                </option>
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.bankName} ({b.bankCategory}{b.branchName ? ` · ${b.branchName}` : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -187,7 +218,7 @@ export function LoanFormModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., SBI Home Mortgage"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -199,7 +230,7 @@ export function LoanFormModal({
                 <select
                   value={loanType}
                   onChange={(e) => setLoanType(e.target.value as LoanType)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 >
                   {LOAN_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -215,7 +246,7 @@ export function LoanFormModal({
                 <select
                   value={bankCategory}
                   onChange={(e) => setBankCategory(e.target.value as BankCategory)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 >
                   {BANK_CATEGORIES.map((bc) => (
                     <option key={bc} value={bc}>
@@ -237,7 +268,7 @@ export function LoanFormModal({
                 value={lenderName}
                 onChange={(e) => setLenderName(e.target.value)}
                 placeholder="e.g., State Bank of India, HDFC, Saraswat Co-op"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -251,7 +282,7 @@ export function LoanFormModal({
                 value={lenderAccountNo}
                 onChange={(e) => setLenderAccountNo(e.target.value)}
                 placeholder="Optional"
-                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -266,7 +297,7 @@ export function LoanFormModal({
                 step="any"
                 value={principalAmount}
                 onChange={(e) => setPrincipalAmount(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -283,7 +314,7 @@ export function LoanFormModal({
                   step="0.01"
                   value={interestRate}
                   onChange={(e) => setInterestRate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 />
               </div>
               <div>
@@ -293,7 +324,7 @@ export function LoanFormModal({
                 <select
                   value={rateType}
                   onChange={(e) => setRateType(e.target.value as RateType)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 >
                   {RATE_TYPES.map((rt) => (
                     <option key={rt} value={rt}>
@@ -315,7 +346,7 @@ export function LoanFormModal({
                 max={600}
                 value={tenureMonths}
                 onChange={(e) => setTenureMonths(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -329,7 +360,7 @@ export function LoanFormModal({
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 />
               </div>
               <div>
@@ -343,7 +374,7 @@ export function LoanFormModal({
                   max={28}
                   value={emiDueDay}
                   onChange={(e) => setEmiDueDay(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 />
               </div>
             </div>
@@ -357,16 +388,16 @@ export function LoanFormModal({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as LoanStatus)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               >
                 <option value="Active">Active</option>
                 <option value="Closed">Closed</option>
               </select>
             </div>
             <div className="flex flex-col justify-end">
-              <div className="px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <div className="px-3.5 py-2 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex items-center justify-between">
                 <span className="text-xs text-slate-600 dark:text-slate-300">Estimated Monthly EMI</span>
-                <span className="text-sm font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-400">
+                <span className="text-sm font-bold font-mono tabular-nums text-[#0F2744] dark:text-blue-300">
                   {formatCurrency(previewEmi, currency)}
                 </span>
               </div>
@@ -383,7 +414,7 @@ export function LoanFormModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Prepayment clauses, collateral details, or branch notes..."
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
             />
           </div>
 
@@ -398,7 +429,7 @@ export function LoanFormModal({
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
+              className="px-5 py-2 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors disabled:opacity-60"
             >
               {saving ? 'Saving...' : editingLoan ? 'Update Loan' : 'Save Loan'}
             </button>

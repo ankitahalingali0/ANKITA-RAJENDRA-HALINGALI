@@ -30,6 +30,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isBootstrappedAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'ankitahalingali0@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
     function isOwner(ownerUid) {
       return isVerifiedUser() && request.auth.uid == ownerUid;
     }
@@ -39,7 +48,7 @@ service cloud.firestore {
     }
 
     function isValidLoanType(val) {
-      return val is string && val in ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Other'];
+      return val is string && val in ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Business', 'Other'];
     }
 
     function isValidBankCategory(val) {
@@ -85,6 +94,27 @@ service cloud.firestore {
       && data.otherExpense is number && data.otherExpense >= 0 && data.otherExpense <= 1000000000
       && data.emailRemindersEnabled is bool
       && data.reminderDaysBefore is number && data.reminderDaysBefore >= 1 && data.reminderDaysBefore <= 30
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBank(data) {
+      return data.keys().hasAll([
+        'userId', 'bankName', 'bankCategory', 'branchName',
+        'ifscCode', 'contactPhone', 'contactEmail', 'notes', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'bankName', 'bankCategory', 'branchName',
+        'ifscCode', 'contactPhone', 'contactEmail', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 120
+      && isValidBankCategory(data.bankCategory)
+      && data.branchName is string && data.branchName.size() <= 120
+      && data.ifscCode is string && data.ifscCode.size() <= 30
+      && data.contactPhone is string && data.contactPhone.size() <= 30
+      && data.contactEmail is string && data.contactEmail.size() <= 120
+      && data.notes is string && data.notes.size() <= 400
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -187,6 +217,57 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidCreditScore(data) {
+      return data.keys().hasAll([
+        'userId', 'score', 'bureau', 'recordedDate',
+        'utilizationPct', 'onTimePct', 'notes', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'score', 'bureau', 'recordedDate',
+        'utilizationPct', 'onTimePct', 'notes', 'createdAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.score is number && data.score >= 300 && data.score <= 900
+      && data.bureau is string && data.bureau in ['CIBIL', 'Experian', 'Equifax', 'CRIF']
+      && isDateString(data.recordedDate)
+      && data.utilizationPct is number && data.utilizationPct >= 0 && data.utilizationPct <= 100
+      && data.onTimePct is number && data.onTimePct >= 0 && data.onTimePct <= 100
+      && data.notes is string && data.notes.size() <= 300
+      && data.createdAt is timestamp;
+    }
+
+    function isValidClosureCertificate(data) {
+      return data.keys().hasAll([
+        'userId', 'loanId', 'certificateNo', 'lenderName',
+        'closureDate', 'settlementAmount', 'nocStatus', 'notes', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'loanId', 'certificateNo', 'lenderName',
+        'closureDate', 'settlementAmount', 'nocStatus', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && isValidId(data.loanId)
+      && data.certificateNo is string && data.certificateNo.size() >= 1 && data.certificateNo.size() <= 80
+      && data.lenderName is string && data.lenderName.size() >= 1 && data.lenderName.size() <= 120
+      && isDateString(data.closureDate)
+      && data.settlementAmount is number && data.settlementAmount >= 0 && data.settlementAmount <= 10000000000
+      && data.nocStatus is string && data.nocStatus in ['Pending NOC', 'NOC Received', 'Verified Closed']
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['userId', 'action', 'module', 'details', 'createdAt'])
+      && data.keys().hasOnly(['userId', 'action', 'module', 'details', 'createdAt'])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+      && data.module is string && data.module.size() >= 1 && data.module.size() <= 60
+      && data.details is string && data.details.size() <= 300
+      && data.createdAt is timestamp;
+    }
+
     function ownsLoan(loanId) {
       return exists(/databases/$(database)/documents/loans/$(loanId))
         && get(/databases/$(database)/documents/loans/$(loanId)).data.userId == request.auth.uid;
@@ -195,9 +276,15 @@ service cloud.firestore {
     // =========================================================================
     // Collection Rules
     // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrappedAdminEmail();
+      allow write: if false;
+    }
+
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdminEmail();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
@@ -229,9 +316,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /banks/{bankId} {
+      allow get: if isValidId(bankId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrappedAdminEmail());
+      allow create: if isVerifiedUser()
+        && isValidId(bankId)
+        && isValidBank(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bankId)
+        && isValidBank(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'bankName', 'bankCategory', 'branchName', 'ifscCode',
+          'contactPhone', 'contactEmail', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(bankId) && isOwner(existing().userId);
+    }
+
     match /loans/{loanId} {
-      allow get: if isValidId(loanId) && isOwner(existing().userId);
-      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow get: if isValidId(loanId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrappedAdminEmail());
       allow create: if isVerifiedUser()
         && isValidId(loanId)
         && isValidLoan(incoming())
@@ -256,8 +365,8 @@ service cloud.firestore {
     }
 
     match /emiPayments/{paymentId} {
-      allow get: if isValidId(paymentId) && isOwner(existing().userId);
-      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow get: if isValidId(paymentId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrappedAdminEmail());
       allow create: if isVerifiedUser()
         && isValidId(paymentId)
         && isValidEmiPayment(incoming())
@@ -295,6 +404,49 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['ocrSummary']);
       allow delete: if isValidId(docId) && isOwner(existing().userId);
+    }
+
+    match /creditScores/{scoreId} {
+      allow get: if isValidId(scoreId) && isOwner(existing().userId);
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(scoreId)
+        && isValidCreditScore(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(scoreId) && isOwner(existing().userId);
+    }
+
+    match /closureCertificates/{certId} {
+      allow get: if isValidId(certId) && isOwner(existing().userId);
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(certId)
+        && isValidClosureCertificate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsLoan(incoming().loanId);
+      allow update: if isVerifiedUser()
+        && isValidId(certId)
+        && isValidClosureCertificate(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().loanId == existing().loanId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nocStatus', 'notes', 'updatedAt']);
+      allow delete: if isValidId(certId) && isOwner(existing().userId);
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrappedAdminEmail());
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isOwner(existing().userId);
     }
   }
 }

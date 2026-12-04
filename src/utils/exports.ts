@@ -1,13 +1,16 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import type {
   AmortizationRow,
+  ClosureCertificate,
   CurrencyCode,
   EmiPayment,
+  Loan,
   LoanComputedMetrics,
   UserProfile,
 } from '../types';
-import { computeBankBreakdown, formatCurrency, getTodayIso } from './finance';
+import { computeBankBreakdown, formatCurrency, formatCurrencyExact, getTodayIso } from './finance';
 
 function triggerDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -129,6 +132,83 @@ export function exportLoansCsv(
   triggerDownload(blob, `clearledger-loan-report-${getTodayIso()}.csv`);
 }
 
+export function exportLoansExcel(
+  metricsList: LoanComputedMetrics[],
+  payments: EmiPayment[],
+  closureCertificates: ClosureCertificate[],
+  currency: CurrencyCode
+) {
+  const wb = XLSX.utils.book_new();
+
+  const loanRows = metricsList.map((m) => ({
+    'Loan Name': m.loan.name,
+    Category: m.loan.loanType,
+    'Bank Sector': m.loan.bankCategory || 'Private',
+    'Bank / Lender': m.loan.lenderName,
+    'Account No': m.loan.lenderAccountNo || '-',
+    'Rate Type': m.loan.rateType,
+    'APR (%)': Number(m.loan.interestRate.toFixed(2)),
+    [`Principal (${currency})`]: Math.round(m.loan.principalAmount),
+    [`Monthly EMI (${currency})`]: Math.round(m.monthlyEmi),
+    [`Total Paid (${currency})`]: Math.round(m.totalPaidAmount),
+    [`Remaining Balance (${currency})`]: Math.round(m.remainingBalance),
+    'Progress (%)': Number(m.repaymentProgressPct.toFixed(1)),
+    'Next Due Date': m.nextDueDate || '-',
+    'Est. Payoff Date': m.estimatedPayoffDate || '-',
+    Status: m.loan.status,
+  }));
+  const wsLoans = XLSX.utils.json_to_sheet(loanRows.length ? loanRows : [{ Info: 'No loans recorded yet' }]);
+  XLSX.utils.book_append_sheet(wb, wsLoans, 'Loan Portfolio');
+
+  const bankRows = computeBankBreakdown(metricsList).map((b) => ({
+    'Bank / Lender': b.lenderName,
+    Sector: b.bankCategory,
+    'Loan Count': b.loanCount,
+    [`Total Sanctioned (${currency})`]: Math.round(b.totalPrincipal),
+    [`Remaining Balance (${currency})`]: Math.round(b.remainingBalance),
+    [`Monthly EMI (${currency})`]: Math.round(b.monthlyEmi),
+    'Weighted APR (%)': Number(b.weightedApr.toFixed(2)),
+  }));
+  const wsBanks = XLSX.utils.json_to_sheet(bankRows.length ? bankRows : [{ Info: 'No bank exposure data' }]);
+  XLSX.utils.book_append_sheet(wb, wsBanks, 'Bank Exposure');
+
+  const loanNameMap = new Map(metricsList.map((m) => [m.loan.id, m.loan.name]));
+  const paymentRows = payments.map((p) => ({
+    'Loan Name': loanNameMap.get(p.loanId) || p.loanId,
+    Type: p.paymentType || 'EMI',
+    'Installment #': p.installmentNumber,
+    'Due Date': p.dueDate,
+    'Paid Date': p.paidDate,
+    [`Amount Paid (${currency})`]: Number(p.amountPaid.toFixed(2)),
+    [`Principal (${currency})`]: Number(p.principalComponent.toFixed(2)),
+    [`Interest (${currency})`]: Number(p.interestComponent.toFixed(2)),
+    [`Extra Prepayment (${currency})`]: Number((p.extraPrepayment || 0).toFixed(2)),
+    Method: p.paymentMethod,
+    Reference: p.referenceNo || '-',
+  }));
+  const wsPayments = XLSX.utils.json_to_sheet(paymentRows.length ? paymentRows : [{ Info: 'No payments logged yet' }]);
+  XLSX.utils.book_append_sheet(wb, wsPayments, 'EMI Payment Ledger');
+
+  if (closureCertificates.length > 0) {
+    const certRows = closureCertificates.map((c) => ({
+      'Certificate No': c.certificateNo,
+      'Loan Name': loanNameMap.get(c.loanId) || c.loanId,
+      Bank: c.lenderName,
+      'Closure Date': c.closureDate,
+      [`Settlement (${currency})`]: Math.round(c.settlementAmount),
+      'NOC Status': c.nocStatus,
+      Notes: c.notes || '-',
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(certRows), 'Closure Certificates');
+  }
+
+  const wbArray = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbArray], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  triggerDownload(blob, `clearledger-report-${getTodayIso()}.xlsx`);
+}
+
 export function exportAmortizationCsv(loanName: string, schedule: AmortizationRow[], currency: CurrencyCode) {
   const headers = [
     'Installment #',
@@ -168,16 +248,19 @@ export function generatePortfolioPdfReport(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const today = getTodayIso();
 
+  // Navy Blue Banner Header
+  doc.setFillColor(15, 39, 68);
+  doc.rect(0, 0, 595, 76, 'F');
   doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
-  doc.text('ClearLedger — Loan & Bank Portfolio Report', 40, 48);
+  doc.setTextColor(255, 255, 255);
+  doc.text('ClearLedger — Loan & Banking Portfolio Statement', 40, 36);
 
-  doc.setFontSize(10);
-  doc.setTextColor(71, 85, 105);
+  doc.setFontSize(9.5);
+  doc.setTextColor(191, 219, 254);
   doc.text(
     `Generated: ${today}  |  Account: ${profile?.displayName || 'User'} (${profile?.email || ''})  |  Currency: ${currency}`,
     40,
-    66
+    56
   );
 
   const active = metricsList.filter((m) => m.loan.status === 'Active');
@@ -187,7 +270,7 @@ export function generatePortfolioPdfReport(
   const monthlyCommitment = active.reduce((s, m) => s + m.monthlyEmi, 0);
 
   autoTable(doc, {
-    startY: 84,
+    startY: 96,
     head: [['Total Borrowed', 'Total Repaid', 'Remaining Principal', 'Monthly EMI Commitment', 'Active Loans']],
     body: [
       [
@@ -199,19 +282,19 @@ export function generatePortfolioPdfReport(
       ],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [13, 92, 75], textColor: 255, fontSize: 9 },
+    headStyles: { fillColor: [15, 39, 68], textColor: 255, fontSize: 9 },
     bodyStyles: { fontSize: 10, fontStyle: 'bold', textColor: [15, 23, 42] },
     margin: { left: 40, right: 40 },
   });
 
-  const loanTableStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 150;
+  const loanTableStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 160;
   doc.setFontSize(12);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Loan-Wise Summary', 40, loanTableStart + 24);
+  doc.setTextColor(15, 39, 68);
+  doc.text('Loan-Wise Portfolio Summary', 40, loanTableStart + 24);
 
   autoTable(doc, {
     startY: loanTableStart + 32,
-    head: [['Loan', 'Bank (Category)', 'Type', 'APR', 'EMI', 'Remaining', 'Progress']],
+    head: [['Loan', 'Bank (Sector)', 'Type', 'APR', 'EMI', 'Remaining', 'Progress']],
     body: metricsList.map((m) => [
       m.loan.name,
       `${m.loan.lenderName} (${m.loan.bankCategory || 'Private'})`,
@@ -222,16 +305,16 @@ export function generatePortfolioPdfReport(
       `${m.repaymentProgressPct.toFixed(1)}%`,
     ]),
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5 },
+    headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8.5 },
     bodyStyles: { fontSize: 8.5 },
     margin: { left: 40, right: 40 },
   });
 
   const bankRows = computeBankBreakdown(metricsList);
   if (bankRows.length > 0) {
-    const bankStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 240;
+    const bankStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 250;
     doc.setFontSize(12);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(15, 39, 68);
     doc.text('Bank-Wise Exposure Report', 40, bankStart + 24);
 
     autoTable(doc, {
@@ -246,16 +329,16 @@ export function generatePortfolioPdfReport(
         `${b.weightedApr.toFixed(2)}%`,
       ]),
       theme: 'striped',
-      headStyles: { fillColor: [13, 92, 75], textColor: 255, fontSize: 8.5 },
+      headStyles: { fillColor: [15, 39, 68], textColor: 255, fontSize: 8.5 },
       bodyStyles: { fontSize: 8.5 },
       margin: { left: 40, right: 40 },
     });
   }
 
   if (payments.length > 0) {
-    const payStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 320;
+    const payStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 330;
     doc.setFontSize(12);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(15, 39, 68);
     doc.text('Recent Payment & Prepayment History', 40, payStart + 24);
 
     const loanNameMap = new Map(metricsList.map((m) => [m.loan.id, m.loan.name]));
@@ -274,11 +357,125 @@ export function generatePortfolioPdfReport(
         p.paymentMethod,
       ]),
       theme: 'striped',
-      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5 },
+      headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 8.5 },
       bodyStyles: { fontSize: 8.5 },
       margin: { left: 40, right: 40 },
     });
   }
 
   doc.save(`clearledger-report-${today}.pdf`);
+}
+
+export function generatePaymentReceiptPdf(
+  profile: UserProfile | null,
+  loan: Loan | undefined,
+  payment: EmiPayment,
+  currency: CurrencyCode
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const receiptId = `CL-REC-${payment.id.slice(0, 8).toUpperCase()}`;
+
+  // Official Banking Header
+  doc.setFillColor(15, 39, 68);
+  doc.rect(0, 0, 595, 86, 'F');
+  doc.setFontSize(18);
+  doc.setTextColor(255, 255, 255);
+  doc.text('ClearLedger — Official Loan Payment Receipt', 40, 38);
+  doc.setFontSize(10);
+  doc.setTextColor(191, 219, 254);
+  doc.text(`Receipt No: ${receiptId}   |   Payment Date: ${payment.paidDate}`, 40, 60);
+
+  autoTable(doc, {
+    startY: 110,
+    head: [['Borrower & Loan Details', '']],
+    body: [
+      ['Borrower Name', profile?.displayName || 'Account Holder'],
+      ['Account Email', profile?.email || '-'],
+      ['Loan Account', loan ? `${loan.name} (${loan.loanType})` : payment.loanId],
+      ['Lender / Bank', loan ? `${loan.lenderName} (${loan.bankCategory || 'Private'})` : '-'],
+      ['Lender Account No', loan?.lenderAccountNo || '-'],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [30, 58, 138], textColor: 255, fontSize: 9.5 },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 180 } },
+    bodyStyles: { fontSize: 9.5, textColor: [15, 23, 42] },
+    margin: { left: 40, right: 40 },
+  });
+
+  const nextY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 260;
+
+  autoTable(doc, {
+    startY: nextY + 20,
+    head: [['Transaction Breakdown', 'Amount / Value']],
+    body: [
+      ['Payment Classification', `${payment.paymentType || 'EMI'}${payment.installmentNumber > 0 ? ` (Installment #${payment.installmentNumber})` : ''}`],
+      ['Scheduled Due Date', payment.dueDate],
+      ['Actual Payment Date', payment.paidDate],
+      ['Payment Channel', payment.paymentMethod],
+      ['Bank Reference / UTR', payment.referenceNo || 'Not Provided'],
+      ['Principal Component', formatCurrencyExact(payment.principalComponent, currency)],
+      ['Interest Component', formatCurrencyExact(payment.interestComponent, currency)],
+      ['Extra Prepayment Applied', formatCurrencyExact(payment.extraPrepayment || 0, currency)],
+      ['Total Amount Paid', formatCurrencyExact(payment.amountPaid, currency)],
+    ],
+    theme: 'striped',
+    headStyles: { fillColor: [15, 39, 68], textColor: 255, fontSize: 9.5 },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 220 }, 1: { halign: 'right' } },
+    bodyStyles: { fontSize: 9.5, textColor: [15, 23, 42] },
+    margin: { left: 40, right: 40 },
+  });
+
+  const footY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 500;
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
+  if (payment.notes) {
+    doc.text(`Remarks: ${payment.notes}`, 40, footY + 28);
+  }
+  doc.text(
+    'This receipt is system-generated by ClearLedger from your verified loan ledger records.',
+    40,
+    footY + 48
+  );
+
+  doc.save(`clearledger-receipt-${payment.paidDate}-${payment.id.slice(0, 6)}.pdf`);
+}
+
+export function generateClosureCertificatePdf(
+  profile: UserProfile | null,
+  cert: ClosureCertificate,
+  loan: Loan | undefined,
+  currency: CurrencyCode
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+
+  doc.setFillColor(15, 39, 68);
+  doc.rect(0, 0, 595, 86, 'F');
+  doc.setFontSize(18);
+  doc.setTextColor(255, 255, 255);
+  doc.text('ClearLedger — Loan Closure & NOC Record', 40, 38);
+  doc.setFontSize(10);
+  doc.setTextColor(191, 219, 254);
+  doc.text(`Certificate / NOC Ref: ${cert.certificateNo}   |   Status: ${cert.nocStatus}`, 40, 60);
+
+  autoTable(doc, {
+    startY: 112,
+    head: [['Closure Field', 'Recorded Details']],
+    body: [
+      ['Borrower Name', profile?.displayName || 'Account Holder'],
+      ['Loan Account Name', loan ? `${loan.name} (${loan.loanType})` : cert.loanId],
+      ['Lending Bank', cert.lenderName],
+      ['Bank Account Reference', loan?.lenderAccountNo || '-'],
+      ['Closure Date', cert.closureDate],
+      ['Final Settlement Paid', formatCurrency(cert.settlementAmount, currency)],
+      ['NOC Verification Status', cert.nocStatus],
+      ['Closure Remarks', cert.notes || 'Account marked settled in ClearLedger.'],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [15, 39, 68], textColor: 255, fontSize: 9.5 },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 200 } },
+    bodyStyles: { fontSize: 9.5, textColor: [15, 23, 42] },
+    margin: { left: 40, right: 40 },
+  });
+
+  doc.save(`clearledger-closure-${cert.certificateNo.replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`);
 }

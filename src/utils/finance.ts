@@ -784,3 +784,476 @@ export function generateRepaymentSuggestions(
 
   return suggestions;
 }
+
+export interface BalanceTransferResult {
+  remainingMonths: number;
+  currentMonthlyEmi: number;
+  newMonthlyEmi: number;
+  monthlyEmiSavings: number;
+  currentRemainingInterest: number;
+  newTotalInterest: number;
+  switchingCosts: number;
+  netInterestSavings: number;
+  breakEvenMonths: number;
+  recommended: boolean;
+}
+
+export function computeBalanceTransfer(
+  outstandingPrincipal: number,
+  currentAnnualRate: number,
+  remainingMonths: number,
+  newAnnualRate: number,
+  foreclosurePenaltyPct: number,
+  newProcessingFee: number
+): BalanceTransferResult {
+  const p = Math.max(0, outstandingPrincipal);
+  const m = Math.max(1, Math.round(remainingMonths));
+  const currentMonthlyEmi = calculateEMI(p, currentAnnualRate, m);
+  const newMonthlyEmi = calculateEMI(p, newAnnualRate, m);
+  const currentRemainingInterest = Math.max(0, currentMonthlyEmi * m - p);
+  const newTotalInterest = Math.max(0, newMonthlyEmi * m - p);
+  const switchingCosts = p * (Math.max(0, foreclosurePenaltyPct) / 100) + Math.max(0, newProcessingFee);
+  const netInterestSavings = currentRemainingInterest - newTotalInterest - switchingCosts;
+  const monthlyEmiSavings = currentMonthlyEmi - newMonthlyEmi;
+  const breakEvenMonths =
+    monthlyEmiSavings > 1 ? Math.ceil(switchingCosts / monthlyEmiSavings) : switchingCosts === 0 ? 0 : m;
+
+  return {
+    remainingMonths: m,
+    currentMonthlyEmi,
+    newMonthlyEmi,
+    monthlyEmiSavings,
+    currentRemainingInterest,
+    newTotalInterest,
+    switchingCosts,
+    netInterestSavings,
+    breakEvenMonths,
+    recommended: netInterestSavings > 0,
+  };
+}
+
+export interface LoanEligibilityResult {
+  maxSafeMonthlyEmi: number;
+  availableEmiHeadroom: number;
+  maxEligibleLoanAmount: number;
+  projectedDtiAfterNewLoan: number;
+  tier: 'High Eligibility' | 'Moderate Eligibility' | 'Limited Eligibility';
+}
+
+export function computeLoanEligibility(
+  monthlyIncome: number,
+  existingMonthlyEmis: number,
+  maxFoirPct: number,
+  proposedAnnualRate: number,
+  proposedTenureMonths: number
+): LoanEligibilityResult {
+  const safeIncome = Math.max(0, monthlyIncome);
+  const foirRatio = Math.min(75, Math.max(20, maxFoirPct)) / 100;
+  const maxSafeMonthlyEmi = safeIncome * foirRatio;
+  const availableEmiHeadroom = Math.max(0, maxSafeMonthlyEmi - Math.max(0, existingMonthlyEmis));
+
+  const r = Math.max(0, proposedAnnualRate) / 12 / 100;
+  const n = Math.max(1, Math.round(proposedTenureMonths));
+  let maxEligibleLoanAmount = 0;
+  if (availableEmiHeadroom > 0) {
+    if (r === 0) {
+      maxEligibleLoanAmount = availableEmiHeadroom * n;
+    } else {
+      const pow = Math.pow(1 + r, n);
+      maxEligibleLoanAmount = (availableEmiHeadroom * (pow - 1)) / (r * pow);
+    }
+  }
+
+  const projectedDtiAfterNewLoan = safeIncome > 0 ? ((existingMonthlyEmis + availableEmiHeadroom) / safeIncome) * 100 : 0;
+  let tier: LoanEligibilityResult['tier'] = 'Limited Eligibility';
+  if (availableEmiHeadroom >= safeIncome * 0.18 && maxEligibleLoanAmount > 0) tier = 'High Eligibility';
+  else if (availableEmiHeadroom >= safeIncome * 0.08 && maxEligibleLoanAmount > 0) tier = 'Moderate Eligibility';
+
+  return {
+    maxSafeMonthlyEmi,
+    availableEmiHeadroom,
+    maxEligibleLoanAmount,
+    projectedDtiAfterNewLoan,
+    tier,
+  };
+}
+
+export interface StressTestResult {
+  stressedIncome: number;
+  baseMonthlyEmi: number;
+  stressedMonthlyEmi: number;
+  emiIncreaseFromRateHike: number;
+  stressedTotalOutflow: number;
+  stressedSurplus: number;
+  stressedDtiPct: number;
+  emergencyRunwayMonths: number | null;
+  status: 'Resilient' | 'Strained' | 'Critical Default Risk';
+  impactedLoans: {
+    loanName: string;
+    lenderName: string;
+    rateType: string;
+    baseEmi: number;
+    stressedEmi: number;
+    delta: number;
+  }[];
+}
+
+export function computeStressTest(
+  metricsList: LoanComputedMetrics[],
+  monthlyIncome: number,
+  monthlyLivingExpenses: number,
+  liquidEmergencyFund: number,
+  incomeDropPct: number,
+  floatingRateHikePct: number,
+  monthlyExpenseShock: number
+): StressTestResult {
+  const active = metricsList.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0.5);
+  const stressedIncome = Math.max(0, monthlyIncome * (1 - Math.max(0, Math.min(90, incomeDropPct)) / 100));
+
+  let baseMonthlyEmi = 0;
+  let stressedMonthlyEmi = 0;
+  const impactedLoans = active.map((m) => {
+    baseMonthlyEmi += m.monthlyEmi;
+    const remMonths = Math.max(1, m.remainingInstallmentsCount || m.loan.tenureMonths);
+    const stressedEmi =
+      m.loan.rateType === 'Floating'
+        ? calculateEMI(m.remainingBalance, m.loan.interestRate + Math.max(0, floatingRateHikePct), remMonths)
+        : m.monthlyEmi;
+    stressedMonthlyEmi += stressedEmi;
+    return {
+      loanName: m.loan.name,
+      lenderName: m.loan.lenderName,
+      rateType: m.loan.rateType,
+      baseEmi: m.monthlyEmi,
+      stressedEmi,
+      delta: stressedEmi - m.monthlyEmi,
+    };
+  });
+
+  const stressedTotalOutflow = stressedMonthlyEmi + Math.max(0, monthlyLivingExpenses) + Math.max(0, monthlyExpenseShock);
+  const stressedSurplus = stressedIncome - stressedTotalOutflow;
+  const stressedDtiPct = stressedIncome > 0 ? (stressedMonthlyEmi / stressedIncome) * 100 : stressedMonthlyEmi > 0 ? 100 : 0;
+  const emergencyRunwayMonths =
+    stressedSurplus < 0 ? Math.max(0, liquidEmergencyFund / Math.abs(stressedSurplus)) : null;
+
+  let status: StressTestResult['status'] = 'Resilient';
+  if (stressedSurplus < 0 && (emergencyRunwayMonths === null || emergencyRunwayMonths < 3)) {
+    status = 'Critical Default Risk';
+  } else if (stressedSurplus < 0 || stressedDtiPct > 45) {
+    status = 'Strained';
+  }
+
+  return {
+    stressedIncome,
+    baseMonthlyEmi,
+    stressedMonthlyEmi,
+    emiIncreaseFromRateHike: Math.max(0, stressedMonthlyEmi - baseMonthlyEmi),
+    stressedTotalOutflow,
+    stressedSurplus,
+    stressedDtiPct,
+    emergencyRunwayMonths,
+    status,
+    impactedLoans,
+  };
+}
+
+export interface PriorityLoanRank {
+  rank: number;
+  loanId: string;
+  loanName: string;
+  lenderName: string;
+  bankCategory: BankCategory;
+  interestRate: number;
+  remainingBalance: number;
+  monthlyEmi: number;
+  overdueCount: number;
+  recommendedExtra: number;
+  rationale: string;
+}
+
+export interface RepaymentPriorityComparison {
+  strategy: 'avalanche' | 'snowball' | 'risk-weighted';
+  label: string;
+  monthsToDebtFree: number;
+  monthsSavedVsBaseline: number;
+  totalInterestPaid: number;
+  interestSavedVsBaseline: number;
+  rankedLoans: PriorityLoanRank[];
+}
+
+export function computeRepaymentPriorityPlan(
+  metricsList: LoanComputedMetrics[],
+  extraMonthlyBudget: number
+): RepaymentPriorityComparison[] {
+  const active = metricsList.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0.5);
+  if (active.length === 0) return [];
+
+  const simulateOrder = (
+    strategy: 'avalanche' | 'snowball' | 'risk-weighted',
+    label: string,
+    sorter: (a: LoanComputedMetrics, b: LoanComputedMetrics) => number
+  ): RepaymentPriorityComparison => {
+    const ordered = [...active].sort(sorter);
+    const statesBase = ordered.map((m) => ({
+      bal: m.remainingBalance,
+      rate: m.loan.interestRate / 12 / 100,
+      emi: m.monthlyEmi,
+    }));
+    let baseMonths = 0;
+    let baseInterest = 0;
+    while (statesBase.some((s) => s.bal > 0.5) && baseMonths < 600) {
+      baseMonths++;
+      for (const s of statesBase) {
+        if (s.bal <= 0.5) continue;
+        const interest = s.bal * s.rate;
+        const princ = Math.min(s.bal, Math.max(0, s.emi - interest));
+        baseInterest += interest;
+        s.bal = Math.max(0, s.bal - princ);
+      }
+    }
+
+    const states = ordered.map((m) => ({
+      bal: m.remainingBalance,
+      rate: m.loan.interestRate / 12 / 100,
+      emi: m.monthlyEmi,
+    }));
+    const pool = states.reduce((sum, s) => sum + s.emi, 0) + Math.max(0, extraMonthlyBudget);
+    let accMonths = 0;
+    let accInterest = 0;
+    while (states.some((s) => s.bal > 0.5) && accMonths < 600) {
+      accMonths++;
+      let remainingPool = pool;
+      for (const s of states) {
+        if (s.bal <= 0.5) continue;
+        const interest = s.bal * s.rate;
+        const req = Math.min(s.bal + interest, s.emi);
+        const princ = Math.max(0, req - interest);
+        accInterest += interest;
+        s.bal = Math.max(0, s.bal - princ);
+        remainingPool = Math.max(0, remainingPool - req);
+      }
+      for (const s of states) {
+        if (s.bal <= 0.5 || remainingPool <= 0.01) continue;
+        const extra = Math.min(s.bal, remainingPool);
+        s.bal = Math.max(0, s.bal - extra);
+        remainingPool -= extra;
+      }
+    }
+
+    const rankedLoans: PriorityLoanRank[] = ordered.map((m, idx) => ({
+      rank: idx + 1,
+      loanId: m.loan.id,
+      loanName: m.loan.name,
+      lenderName: m.loan.lenderName,
+      bankCategory: m.loan.bankCategory || 'Private',
+      interestRate: m.loan.interestRate,
+      remainingBalance: m.remainingBalance,
+      monthlyEmi: m.monthlyEmi,
+      overdueCount: m.overdueCount,
+      recommendedExtra: idx === 0 ? Math.max(0, extraMonthlyBudget) : 0,
+      rationale:
+        strategy === 'avalanche'
+          ? `Highest interest cost (${m.loan.interestRate.toFixed(2)}% APR)`
+          : strategy === 'snowball'
+          ? `Quickest balance closure (${Math.round(m.remainingBalance).toLocaleString()} rem)`
+          : m.overdueCount > 0
+          ? `${m.overdueCount} overdue EMI(s) hurting credit standing`
+          : `Risk-adjusted priority (${m.loan.interestRate.toFixed(2)}% APR)`,
+    }));
+
+    return {
+      strategy,
+      label,
+      monthsToDebtFree: accMonths,
+      monthsSavedVsBaseline: Math.max(0, baseMonths - accMonths),
+      totalInterestPaid: accInterest,
+      interestSavedVsBaseline: Math.max(0, baseInterest - accInterest),
+      rankedLoans,
+    };
+  };
+
+  return [
+    simulateOrder('avalanche', 'Avalanche (Minimize Interest)', (a, b) => b.loan.interestRate - a.loan.interestRate),
+    simulateOrder('snowball', 'Snowball (Fastest Payoffs)', (a, b) => a.remainingBalance - b.remainingBalance),
+    simulateOrder('risk-weighted', 'Risk-Weighted (Overdue + High APR)', (a, b) => {
+      if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount;
+      return b.loan.interestRate * 2 - a.loan.interestRate * 2;
+    }),
+  ];
+}
+
+export interface MissedEmiRecoveryPlan {
+  missedCount: number;
+  missedPrincipalAndInterest: number;
+  estimatedLatePenalty: number;
+  totalArrearsDue: number;
+  immediateClearanceCost: number;
+  catchUp3MonthAddition: number;
+  catchUp6MonthAddition: number;
+  extendedTenureMonthsAdded: number;
+  extraRestructuringInterest: number;
+  steps: string[];
+}
+
+export function computeMissedEmiRecoveryPlan(
+  monthlyEmi: number,
+  remainingBalance: number,
+  annualInterestRate: number,
+  missedCount: number,
+  penalMonthlyPct: number,
+  flatBounceFee: number
+): MissedEmiRecoveryPlan {
+  const count = Math.max(1, Math.round(missedCount));
+  const missedAmount = monthlyEmi * count;
+  const penalMonthly = Math.max(0, penalMonthlyPct) / 100;
+  // Approximate compounded penalty across missed cycles
+  let penaltyInterest = 0;
+  for (let i = 1; i <= count; i++) {
+    penaltyInterest += monthlyEmi * penalMonthly * i;
+  }
+  const bounceFees = Math.max(0, flatBounceFee) * count;
+  const estimatedLatePenalty = penaltyInterest + bounceFees;
+  const totalArrearsDue = missedAmount + estimatedLatePenalty;
+
+  const catchUp3MonthAddition = totalArrearsDue / 3;
+  const catchUp6MonthAddition = totalArrearsDue / 6;
+
+  // Estimate cost if arrears are capitalized into principal & extended by missed months
+  const monthlyRate = Math.max(0, annualInterestRate) / 12 / 100;
+  const extraRestructuringInterest = totalArrearsDue * monthlyRate * Math.max(6, count * 3);
+
+  return {
+    missedCount: count,
+    missedPrincipalAndInterest: missedAmount,
+    estimatedLatePenalty,
+    totalArrearsDue,
+    immediateClearanceCost: totalArrearsDue,
+    catchUp3MonthAddition,
+    catchUp6MonthAddition,
+    extendedTenureMonthsAdded: count + (monthlyRate > 0 ? 1 : 0),
+    extraRestructuringInterest,
+    steps: [
+      'Contact bank branch/nodal desk immediately to waive or cap penal interest charges before NPA reporting (90-day mark).',
+      'Clear overdue installment #1 first to reset consecutive delinquency counters on CIBIL/credit bureau.',
+      'Enable NACH / UPI AutoPay mandate from your primary salary account with a 3-day balance buffer.',
+      'Choose either the 3-month catch-up top-up or a formal tenure extension if monthly surplus cannot cover arrears.',
+    ],
+  };
+}
+
+export type LifeEventType = 'job-loss' | 'medical-emergency' | 'annual-bonus' | 'salary-hike' | 'new-loan';
+
+export interface LifeEventSimulationResult {
+  eventType: LifeEventType;
+  baselineSurplus: number;
+  postEventSurplus: number;
+  postEventDtiPct: number;
+  bufferMonthsRemaining: number | null;
+  baselineDebtFreeDate: string | null;
+  postEventDebtFreeDate: string | null;
+  interestImpact: number;
+  summary: string;
+}
+
+export function computeLifeEventSimulation(
+  metricsList: LoanComputedMetrics[],
+  monthlyIncome: number,
+  monthlyLivingExpenses: number,
+  savingsBuffer: number,
+  eventType: LifeEventType,
+  eventAmount: number,
+  eventDurationMonths: number,
+  newLoanRate = 9.2,
+  newLoanTenureMonths = 60
+): LifeEventSimulationResult {
+  const active = metricsList.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0.5);
+  const baseEmi = active.reduce((s, m) => s + m.monthlyEmi, 0);
+  const baselineSurplus = monthlyIncome - baseEmi - monthlyLivingExpenses;
+  const basePred = computePortfolioPredictions(metricsList, 0);
+
+  let postEventSurplus = baselineSurplus;
+  let postEventDtiPct = monthlyIncome > 0 ? (baseEmi / monthlyIncome) * 100 : 0;
+  let bufferMonthsRemaining: number | null = null;
+  let postEventDebtFreeDate = basePred.baselineDebtFreeDate;
+  let interestImpact = 0;
+  let summary = '';
+
+  if (eventType === 'job-loss') {
+    const gapMonths = Math.max(1, Math.round(eventDurationMonths));
+    const monthlyBurn = baseEmi + monthlyLivingExpenses;
+    const totalNeeded = monthlyBurn * gapMonths;
+    postEventSurplus = -monthlyBurn;
+    postEventDtiPct = 100;
+    bufferMonthsRemaining = monthlyBurn > 0 ? savingsBuffer / monthlyBurn : 0;
+    const shortfall = Math.max(0, totalNeeded - savingsBuffer);
+    interestImpact = shortfall * 0.12;
+    summary =
+      savingsBuffer >= totalNeeded
+        ? `Your liquid buffer covers all ${gapMonths} months of EMIs and living costs without missed payments.`
+        : `Savings run short after ${bufferMonthsRemaining.toFixed(1)} months; arrange temporary bridge liquidity or request a lender moratorium.`;
+  } else if (eventType === 'medical-emergency') {
+    const remainingBuffer = savingsBuffer - Math.max(0, eventAmount);
+    const monthlyOut = baseEmi + monthlyLivingExpenses;
+    bufferMonthsRemaining = remainingBuffer > 0 && monthlyOut > 0 ? remainingBuffer / monthlyOut : 0;
+    postEventSurplus = baselineSurplus;
+    summary =
+      remainingBuffer >= 0
+        ? `Emergency expense absorbs part of your reserve, leaving ${bufferMonthsRemaining.toFixed(1)} months of cash runway.`
+        : `Expense exceeds liquid savings; financing the gap at ~12% personal loan rates adds interest burden.`;
+    if (remainingBuffer < 0) {
+      const gapEmi = calculateEMI(Math.abs(remainingBuffer), 12, 36);
+      postEventSurplus = baselineSurplus - gapEmi;
+      postEventDtiPct = monthlyIncome > 0 ? ((baseEmi + gapEmi) / monthlyIncome) * 100 : 0;
+      interestImpact = gapEmi * 36 - Math.abs(remainingBuffer);
+    }
+  } else if (eventType === 'annual-bonus') {
+    // Apply bonus toward highest APR loan via extra monthly equivalent or lump sum
+    const sorted = [...active].sort((a, b) => b.loan.interestRate - a.loan.interestRate);
+    if (sorted.length > 0) {
+      const target = sorted[0];
+      const sim = simulatePrepayment(
+        target.remainingBalance,
+        target.loan.interestRate,
+        Math.max(1, target.remainingInstallmentsCount),
+        getTodayIso(),
+        target.loan.emiDueDay,
+        0,
+        0,
+        Math.max(0, eventAmount)
+      );
+      interestImpact = -sim.interestSaved;
+      postEventDebtFreeDate = sim.earlyPayoffDate;
+      summary = `Directing this windfall to "${target.loan.name}" saves ${Math.round(sim.interestSaved).toLocaleString()} in interest and cuts ${sim.monthsSaved} months.`;
+    } else {
+      summary = 'No active loans found; bonus adds directly to net investment reserves.';
+    }
+  } else if (eventType === 'salary-hike') {
+    const newIncome = monthlyIncome + Math.max(0, eventAmount);
+    const extraForDebt = Math.max(0, eventAmount) * 0.5;
+    const accPred = computePortfolioPredictions(metricsList, extraForDebt);
+    postEventSurplus = newIncome - baseEmi - monthlyLivingExpenses;
+    postEventDtiPct = newIncome > 0 ? (baseEmi / newIncome) * 100 : 0;
+    postEventDebtFreeDate = accPred.acceleratedDebtFreeDate;
+    interestImpact = -accPred.interestSavedWithExtra;
+    summary = `Channeling 50% of your raise (${Math.round(extraForDebt).toLocaleString()}/mo) cuts ${accPred.monthsSavedWithExtra} months off total payoff.`;
+  } else if (eventType === 'new-loan') {
+    const newEmi = calculateEMI(Math.max(0, eventAmount), newLoanRate, Math.max(1, newLoanTenureMonths));
+    postEventSurplus = baselineSurplus - newEmi;
+    postEventDtiPct = monthlyIncome > 0 ? ((baseEmi + newEmi) / monthlyIncome) * 100 : 0;
+    interestImpact = Math.max(0, newEmi * Math.max(1, newLoanTenureMonths) - Math.max(0, eventAmount));
+    summary = `Adding this loan raises monthly EMI commitments by ${Math.round(newEmi).toLocaleString()}/mo (${postEventDtiPct.toFixed(1)}% DTI).`;
+  }
+
+  return {
+    eventType,
+    baselineSurplus,
+    postEventSurplus,
+    postEventDtiPct,
+    bufferMonthsRemaining,
+    baselineDebtFreeDate: basePred.baselineDebtFreeDate,
+    postEventDebtFreeDate,
+    interestImpact,
+    summary,
+  };
+}
+

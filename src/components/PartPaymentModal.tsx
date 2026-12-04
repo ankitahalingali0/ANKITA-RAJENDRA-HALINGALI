@@ -103,7 +103,7 @@ export function PartPaymentModal({
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-[#0F2744] dark:text-white">
               Advanced Repayment Management
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -129,7 +129,7 @@ export function PartPaymentModal({
             }}
             className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
               mode === 'part-payment'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
@@ -143,7 +143,7 @@ export function PartPaymentModal({
             }}
             className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
               mode === 'closure'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
@@ -182,14 +182,14 @@ export function PartPaymentModal({
           </div>
 
           {savingsPreview && (
-            <div className="p-3.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-emerald-900 dark:text-emerald-300">
-                <CheckCircle2 className="w-4 h-4" />
+            <div className="p-3.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-[#0F2744] dark:text-blue-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 Projected Repayment Impact
               </div>
               <div className="flex justify-between font-mono tabular-nums">
                 <span className="text-slate-600 dark:text-slate-300">Interest Saved</span>
-                <span className="font-bold text-emerald-800 dark:text-emerald-400">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">
                   {formatCurrency(savingsPreview.interestSaved, currency)}
                 </span>
               </div>
@@ -258,7 +258,7 @@ export function PartPaymentModal({
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg disabled:opacity-60"
+              className="px-5 py-2 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg disabled:opacity-60"
             >
               {saving
                 ? 'Processing...'

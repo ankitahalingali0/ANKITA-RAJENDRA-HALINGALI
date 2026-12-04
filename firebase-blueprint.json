@@ -61,9 +61,9 @@
         "updatedAt"
       ]
     },
-    "Loan": {
-      "title": "Loan",
-      "description": "Individual loan record with bank category (National, Private, Cooperative, NBFC), principal, interest rate, tenure, and lender info.",
+    "Bank": {
+      "title": "Bank",
+      "description": "Bank institution directory entry covering nationalized, private, cooperative, and NBFC lenders.",
       "type": "object",
       "properties": {
         "userId": {
@@ -72,35 +72,57 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "name": {
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bankCategory": {
+          "type": "string",
+          "enum": ["National", "Private", "Cooperative", "NBFC / Other"]
+        },
+        "branchName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "ifscCode": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "contactPhone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "contactEmail": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "bankName",
+        "bankCategory",
+        "branchName",
+        "ifscCode",
+        "contactPhone",
+        "contactEmail",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Individual loan record with bank category, loan type (including Business), principal, rate, tenure, and lender info.",
+      "type": "object",
+      "properties": {
+        "userId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 120
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "loanType": {
           "type": "string",
-          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
+          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Business", "Other"]
         },
         "bankCategory": {
           "type": "string",
           "enum": ["National", "Private", "Cooperative", "NBFC / Other"]
         },
-        "lenderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "lenderAccountNo": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 60
-        },
+        "lenderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lenderAccountNo": { "type": "string", "minLength": 0, "maxLength": 60 },
         "principalAmount": { "type": "number" },
         "interestRate": { "type": "number" },
-        "rateType": {
-          "type": "string",
-          "enum": ["Fixed", "Floating"]
-        },
+        "rateType": { "type": "string", "enum": ["Fixed", "Floating"] },
         "tenureMonths": { "type": "number" },
         "startDate": {
           "type": "string",
@@ -109,15 +131,8 @@
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "emiDueDay": { "type": "number" },
-        "status": {
-          "type": "string",
-          "enum": ["Active", "Closed"]
-        },
-        "notes": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 500
-        },
+        "status": { "type": "string", "enum": ["Active", "Closed"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -157,10 +172,7 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "paymentType": {
-          "type": "string",
-          "enum": ["EMI", "Part-Payment", "Loan Closure"]
-        },
+        "paymentType": { "type": "string", "enum": ["EMI", "Part-Payment", "Loan Closure"] },
         "installmentNumber": { "type": "number" },
         "dueDate": {
           "type": "string",
@@ -178,21 +190,9 @@
         "principalComponent": { "type": "number" },
         "interestComponent": { "type": "number" },
         "extraPrepayment": { "type": "number" },
-        "paymentMethod": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 50
-        },
-        "referenceNo": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "notes": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 300
-        },
+        "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "referenceNo": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -223,28 +223,17 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "lenderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
+        "lenderName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "loanType": {
           "type": "string",
-          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
+          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Business", "Other"]
         },
         "amount": { "type": "number" },
         "interestRate": { "type": "number" },
-        "rateType": {
-          "type": "string",
-          "enum": ["Fixed", "Floating"]
-        },
+        "rateType": { "type": "string", "enum": ["Fixed", "Floating"] },
         "tenureMonths": { "type": "number" },
         "processingFee": { "type": "number" },
-        "notes": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 300
-        },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -277,36 +266,16 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "category": {
           "type": "string",
           "enum": ["Sanction Letter", "Repayment Receipt", "Loan Statement", "Other"]
         },
-        "fileName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 180
-        },
-        "mimeType": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
         "fileSize": { "type": "number" },
-        "dataUrl": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 980000
-        },
-        "ocrSummary": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 2000
-        },
+        "dataUrl": { "type": "string", "minLength": 1, "maxLength": 980000 },
+        "ocrSummary": { "type": "string", "minLength": 0, "maxLength": 2000 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -321,12 +290,116 @@
         "ocrSummary",
         "createdAt"
       ]
+    },
+    "CreditScoreRecord": {
+      "title": "CreditScoreRecord",
+      "description": "Credit bureau score tracking entry with utilization and on-time repayment percentage.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "score": { "type": "number" },
+        "bureau": { "type": "string", "enum": ["CIBIL", "Experian", "Equifax", "CRIF"] },
+        "recordedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "utilizationPct": { "type": "number" },
+        "onTimePct": { "type": "number" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "score",
+        "bureau",
+        "recordedDate",
+        "utilizationPct",
+        "onTimePct",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "ClosureCertificate": {
+      "title": "ClosureCertificate",
+      "description": "Loan closure certificate and NOC tracking record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "certificateNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lenderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "closureDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "settlementAmount": { "type": "number" },
+        "nocStatus": {
+          "type": "string",
+          "enum": ["Pending NOC", "NOC Received", "Verified Closed"]
+        },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "loanId",
+        "certificateNo",
+        "lenderName",
+        "closureDate",
+        "settlementAmount",
+        "nocStatus",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "User activity history ledger for audit trail and backup actions.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "module", "details", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-only user profile, financial health baseline, and alert settings."
+    },
+    "/banks/{bankId}": {
+      "schema": { "$ref": "#/entities/Bank" },
+      "description": "User-managed bank institution directory (National, Private, Cooperative, NBFC)."
     },
     "/loans/{loanId}": {
       "schema": { "$ref": "#/entities/Loan" },
@@ -343,6 +416,18 @@
     "/loanDocuments/{docId}": {
       "schema": { "$ref": "#/entities/LoanDocument" },
       "description": "Loan-organized sanction letters, receipts, statements, and OCR insights."
+    },
+    "/creditScores/{scoreId}": {
+      "schema": { "$ref": "#/entities/CreditScoreRecord" },
+      "description": "User credit bureau score tracking timeline."
+    },
+    "/closureCertificates/{certId}": {
+      "schema": { "$ref": "#/entities/ClosureCertificate" },
+      "description": "Loan closure certificate and NOC tracking records."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "User activity history log."
     }
   }
 }

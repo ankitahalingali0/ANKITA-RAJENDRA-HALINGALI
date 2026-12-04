@@ -1,19 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Banknote,
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
+  FileCheck,
   Lock,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
-import type { BankCategory, Loan, LoanComputedMetrics, LoanType, ScheduledInstallment } from '../types';
-import { formatCurrency, formatCurrencyExact } from '../utils/finance';
+import type { BankCategory, Loan, LoanComputedMetrics, LoanType, NocStatus, ScheduledInstallment } from '../types';
+import { formatCurrency, formatCurrencyExact, getTodayIso } from '../utils/finance';
+import { generateClosureCertificatePdf, generatePaymentReceiptPdf } from '../utils/exports';
 import { PartPaymentModal } from './PartPaymentModal';
 
 interface LoansAndEmiViewProps {
@@ -26,6 +30,7 @@ const CATEGORY_FILTERS: ('All' | LoanType)[] = [
   'All',
   'Home',
   'Personal',
+  'Business',
   'Vehicle',
   'Education',
   'Gold',
@@ -41,7 +46,20 @@ const BANK_CATEGORY_FILTERS: ('All' | BankCategory)[] = [
 ];
 
 export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: LoansAndEmiViewProps) {
-  const { loanMetrics, payments, currency, deleteLoan, deleteEmiPayment, recordEmiPayment, closeLoan } = useAppData();
+  const {
+    profile,
+    loanMetrics,
+    payments,
+    closureCertificates,
+    currency,
+    deleteLoan,
+    deleteEmiPayment,
+    recordEmiPayment,
+    closeLoan,
+    addClosureCertificate,
+    updateClosureCertificateStatus,
+    deleteClosureCertificate,
+  } = useAppData();
 
   const [categoryFilter, setCategoryFilter] = useState<'All' | LoanType>('All');
   const [bankFilter, setBankFilter] = useState<'All' | BankCategory>('All');
@@ -53,6 +71,13 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
     metric: LoanComputedMetrics;
     mode: 'part-payment' | 'closure';
   } | null>(null);
+
+  // Closure Certificate / NOC form state
+  const [certNo, setCertNo] = useState('');
+  const [certDate, setCertDate] = useState(getTodayIso());
+  const [certStatus, setCertStatus] = useState<NocStatus>('Pending NOC');
+  const [certNotes, setCertNotes] = useState('');
+  const [savingCert, setSavingCert] = useState(false);
 
   const filteredMetrics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -93,23 +118,27 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
       .sort((a, b) => b.paidDate.localeCompare(a.paidDate));
   }, [activeMetric, payments]);
 
+  const activeLoanCerts = useMemo(() => {
+    if (!activeMetric) return [];
+    return closureCertificates.filter((c) => c.loanId === activeMetric.loan.id);
+  }, [activeMetric, closureCertificates]);
+
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="text-xl font-bold text-[#0F2744] dark:text-white">
             Multiple Bank Loans &amp; Repayment Management
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Manage National, Private, and Cooperative bank loans, record part-payments, and close settled accounts.
+            Track installments across banks, generate instant Payment Receipt PDFs, and manage Loan Closure NOCs.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onOpenAddLoan}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
           Add Bank Loan
@@ -127,7 +156,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                 onClick={() => setCategoryFilter(cat)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   categoryFilter === cat
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
                 }`}
               >
@@ -143,7 +172,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search loan or bank name..."
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
             />
           </div>
         </div>
@@ -158,7 +187,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                 onClick={() => setBankFilter(bc)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   bankFilter === bc
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
                 }`}
               >
@@ -180,7 +209,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
           <button
             type="button"
             onClick={onOpenAddLoan}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
           >
             <Plus className="w-4 h-4" />
             Add Loan
@@ -199,12 +228,12 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                   onClick={() => setSelectedLoanId(m.loan.id)}
                   className={`w-full text-left p-4 transition-colors ${
                     isSelected
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                      ? 'bg-blue-50/80 dark:bg-blue-950/30'
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-1">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    <span className="text-sm font-bold text-[#0F2744] dark:text-white truncate">
                       {m.loan.name}
                     </span>
                     <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300 shrink-0">
@@ -218,7 +247,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                     <span className="text-slate-600 dark:text-slate-300">
                       Rem: <strong className="text-slate-900 dark:text-white">{formatCurrency(m.remainingBalance, currency)}</strong>
                     </span>
-                    <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <span className="text-[#0F2744] dark:text-blue-300 font-semibold">
                       {m.repaymentProgressPct.toFixed(0)}% paid
                     </span>
                   </div>
@@ -243,7 +272,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                       {activeMetric.loan.loanType} Loan · {activeMetric.loan.lenderName} ({activeMetric.loan.bankCategory || 'Private'} Bank)
                       {activeMetric.loan.lenderAccountNo ? ` · Acct ${activeMetric.loan.lenderAccountNo}` : ''}
                     </div>
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                    <h2 className="text-xl font-bold text-[#0F2744] dark:text-white">
                       {activeMetric.loan.name}
                     </h2>
                     {activeMetric.loan.notes && (
@@ -259,7 +288,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                         <button
                           type="button"
                           onClick={() => setPartPayTarget({ metric: activeMetric, mode: 'part-payment' })}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
                         >
                           <Banknote className="w-3.5 h-3.5" />
                           Part-Payment
@@ -338,7 +367,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                   </div>
                   <div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">Repayment Progress</div>
-                    <div className="text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    <div className="text-base font-bold font-mono tabular-nums text-[#0F2744] dark:text-blue-300 mt-0.5">
                       {activeMetric.repaymentProgressPct.toFixed(1)}%
                     </div>
                   </div>
@@ -356,7 +385,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
                   <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-base font-bold text-[#0F2744] dark:text-white">
                       EMI Installment Schedule
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -372,7 +401,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                         onClick={() => setEmiFilter(tab)}
                         className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                           emiFilter === tab
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                            ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
                         }`}
                       >
@@ -438,7 +467,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                                 </span>
                               )}
                               {inst.status === 'Upcoming' && (
-                                <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                                <span className="inline-flex items-center gap-1 font-medium text-blue-800 dark:text-blue-300">
                                   <CalendarClock className="w-3.5 h-3.5" />
                                   Upcoming
                                 </span>
@@ -456,7 +485,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                                 <button
                                   type="button"
                                   onClick={() => onMarkPaid(inst)}
-                                  className="px-2.5 py-1 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-md transition-colors"
+                                  className="px-2.5 py-1 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-md transition-colors"
                                 >
                                   Mark Paid
                                 </button>
@@ -470,14 +499,14 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                 )}
               </div>
 
-              {/* Payment & Part-Payment History */}
+              {/* Payment & Part-Payment History with Receipt PDF Generator */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
                 <div className="pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Payment &amp; Prepayment Ledger
+                  <h3 className="text-base font-bold text-[#0F2744] dark:text-white">
+                    Payment Ledger &amp; Receipt Generator
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Recorded EMIs, part-payments, and foreclosure settlements for {activeMetric.loan.name}
+                    Download official PDF receipts for every EMI, part-payment, or settlement logged on {activeMetric.loan.name}.
                   </p>
                 </div>
 
@@ -495,6 +524,7 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                           <th className="py-2 px-3">Method</th>
                           <th className="py-2 px-3 text-right">Amount Paid</th>
                           <th className="py-2 px-3 text-right">Extra / Prepay</th>
+                          <th className="py-2 px-3 text-right">Receipt PDF</th>
                           <th className="py-2 pl-3 text-right">Remove</th>
                         </tr>
                       </thead>
@@ -516,6 +546,18 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                             <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                               {p.extraPrepayment > 0 ? formatCurrencyExact(p.extraPrepayment, currency) : '—'}
                             </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  generatePaymentReceiptPdf(profile, activeMetric.loan, p, currency)
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0F2744] dark:text-blue-200 border border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded"
+                              >
+                                <FileCheck className="w-3.5 h-3.5" />
+                                Receipt PDF
+                              </button>
+                            </td>
                             <td className="py-2.5 pl-3 text-right">
                               <button
                                 type="button"
@@ -532,6 +574,156 @@ export function LoansAndEmiView({ onOpenAddLoan, onEditLoan, onMarkPaid }: Loans
                     </table>
                   </div>
                 )}
+              </div>
+
+              {/* Loan Closure Certificate & NOC Tracker */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Award className="w-4 h-4 text-[#0F2744] dark:text-blue-300" />
+                    <div>
+                      <h3 className="text-base font-bold text-[#0F2744] dark:text-white">
+                        Loan Closure Certificate &amp; NOC Tracker
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Track bank No-Objection Certificate (NOC) issuance and download closure documentation.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {activeLoanCerts.length > 0 && (
+                  <div className="space-y-3">
+                    {activeLoanCerts.map((cert) => (
+                      <div
+                        key={cert.id}
+                        className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900 dark:text-white font-mono">
+                            NOC Ref: {cert.certificateNo} · {cert.closureDate}
+                          </div>
+                          <div className="text-slate-500 mt-0.5">
+                            Settlement: {formatCurrency(cert.settlementAmount, currency)} · Status:{' '}
+                            <strong
+                              className={
+                                cert.nocStatus === 'Verified Closed'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : cert.nocStatus === 'NOC Received'
+                                  ? 'text-blue-800 dark:text-blue-300'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }
+                            >
+                              {cert.nocStatus}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={cert.nocStatus}
+                            onChange={(e) =>
+                              updateClosureCertificateStatus(
+                                cert.id,
+                                e.target.value as NocStatus,
+                                cert.notes
+                              )
+                            }
+                            className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+                          >
+                            <option value="Pending NOC">Pending NOC</option>
+                            <option value="NOC Received">NOC Received</option>
+                            <option value="Verified Closed">Verified Closed</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              generateClosureCertificatePdf(profile, cert, activeMetric.loan, currency)
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Certificate PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteClosureCertificate(cert.id)}
+                            aria-label="Delete certificate"
+                            className="p-1 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!certNo.trim()) return;
+                    setSavingCert(true);
+                    try {
+                      await addClosureCertificate({
+                        loanId: activeMetric.loan.id,
+                        certificateNo: certNo.trim(),
+                        lenderName: activeMetric.loan.lenderName,
+                        closureDate: certDate,
+                        settlementAmount: Math.round(activeMetric.remainingBalance || activeMetric.loan.principalAmount),
+                        nocStatus: certStatus,
+                        notes: certNotes.trim(),
+                      });
+                      setCertNo('');
+                      setCertNotes('');
+                    } finally {
+                      setSavingCert(false);
+                    }
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 text-xs items-end"
+                >
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1">NOC / Certificate No</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={certNo}
+                      onChange={(e) => setCertNo(e.target.value)}
+                      placeholder="NOC-2026-001"
+                      className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1">Closure Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={certDate}
+                      onChange={(e) => setCertDate(e.target.value)}
+                      className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1">NOC Status</label>
+                    <select
+                      value={certStatus}
+                      onChange={(e) => setCertStatus(e.target.value as NocStatus)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="Pending NOC">Pending NOC</option>
+                      <option value="NOC Received">NOC Received</option>
+                      <option value="Verified Closed">Verified Closed</option>
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingCert}
+                    className="px-4 py-2 text-xs font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg"
+                  >
+                    {savingCert ? 'Saving...' : 'Log NOC Record'}
+                  </button>
+                </form>
               </div>
             </div>
           )}

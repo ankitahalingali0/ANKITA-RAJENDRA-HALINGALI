@@ -5,19 +5,22 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Globe,
   KeyRound,
-  Landmark,
   MailCheck,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
+import { ClearLedgerLogo } from './ClearLedgerLogo';
 
 type AuthMode = 'login' | 'register' | 'forgot';
 
 export function AuthView() {
   const {
     user,
+    language,
+    setLanguage,
     signInWithGoogle,
     registerWithEmail,
     loginWithEmail,
@@ -95,13 +98,12 @@ export function AuthView() {
     }
   };
 
-  // Unverified email gate
   if (user && !user.emailVerified) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-800 dark:text-emerald-300">
+            <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-[#0F2744] dark:text-blue-300">
               <MailCheck className="w-5 h-5" />
             </div>
             <div>
@@ -123,7 +125,7 @@ export function AuthView() {
             </div>
           )}
           {infoMsg && (
-            <div className="mb-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+            <div className="mb-4 p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{infoMsg}</span>
             </div>
@@ -147,7 +149,7 @@ export function AuthView() {
                   setBusy(false);
                 }
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors disabled:opacity-60"
             >
               <RefreshCw className="w-4 h-4" />
               I&apos;ve Verified My Email
@@ -188,50 +190,61 @@ export function AuthView() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col lg:flex-row">
-      {/* Left Narrative Column */}
-      <div className="lg:w-1/2 bg-slate-900 text-slate-100 p-8 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
-        <div>
+      {/* Left Narrative Column — Banking Navy */}
+      <div className="lg:w-1/2 bg-[#0F2744] text-slate-100 p-8 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-blue-950">
+        <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-white font-display font-bold text-xl tracking-tight">
-            <Landmark className="w-6 h-6 text-emerald-400" />
+            <ClearLedgerLogo className="w-8 h-8" inverted />
             <span>ClearLedger</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setLanguage(language === 'en' ? 'kn' : 'en')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-100 border border-blue-700/60 hover:bg-blue-900/50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            {language === 'en' ? 'ಕನ್ನಡ' : 'English'}
+          </button>
         </div>
 
         <div className="my-12 lg:my-0 max-w-lg">
-          <p className="text-xs font-medium text-emerald-400 mb-3">
-            Smart Loan Management &amp; EMI Tracking
+          <p className="text-xs font-medium text-blue-300 mb-3">
+            Smart Loan Management &amp; EMI Tracking System
           </p>
           <h1 className="text-3xl lg:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance] mb-5">
-            Total clarity across every loan, installment, and payoff milestone.
+            {language === 'kn'
+              ? 'ಪ್ರತಿ ಸಾಲ, ಇಎಂಐ ಮತ್ತು ಮರುಪಾವತಿ ಗುರಿಯ ಮೇಲೆ ಸಂಪೂರ್ಣ ಸ್ಪಷ್ಟತೆ.'
+              : 'Total banking clarity across every loan, installment, and payoff milestone.'}
           </h1>
-          <p className="text-slate-300 text-base leading-relaxed mb-8">
-            Track home, auto, personal, education, and gold loans in one structured ledger. Simulate prepayments, monitor debt-to-income health, and keep sanction letters and receipts organized.
+          <p className="text-blue-100/85 text-base leading-relaxed mb-8">
+            Consolidate Home, Personal, Business, Vehicle, Education, and Gold loans across National, Private, and Cooperative banks. Simulate stress scenarios, rank payoff priority, download payment receipts, and track loan closure NOCs.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-slate-800">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-blue-900">
             <div>
-              <div className="text-sm font-semibold text-white mb-1">Amortization &amp; Prepayment</div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Exact monthly principal-interest splits, extra EMI simulations, and debt-free date forecasting.
+              <div className="text-sm font-semibold text-white mb-1">Amortization &amp; Priority Engine</div>
+              <p className="text-xs text-blue-200/80 leading-relaxed">
+                Avalanche vs. Snowball payoff plans, Balance Transfer break-even, Stress Testing, and Missed EMI recovery.
               </p>
             </div>
             <div>
-              <div className="text-sm font-semibold text-white mb-1">Reminders &amp; Vault</div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Overdue detection, due-today alerts, PDF/CSV statements, and loan-organized document storage.
+              <div className="text-sm font-semibold text-white mb-1">Calendar, Receipts &amp; OCR Vault</div>
+              <p className="text-xs text-blue-200/80 leading-relaxed">
+                Interactive EMI calendar, instant payment receipt PDFs, closure certificate tracker, and PDF/Excel/CSV reports.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Encrypted Firebase authentication &amp; owner-isolated Firestore records</span>
+        <div className="flex items-center gap-2 text-xs text-blue-200/80">
+          <ShieldCheck className="w-4 h-4 text-blue-300 shrink-0" />
+          <span>Verified Firebase authentication &amp; owner-isolated Firestore records</span>
         </div>
       </div>
 
       {/* Right Auth Form Column */}
-      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
+      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-white dark:bg-slate-950">
         <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8">
           <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg mb-6">
             <button
@@ -243,7 +256,7 @@ export function AuthView() {
               }}
               className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 mode === 'login'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
               }`}
             >
@@ -258,7 +271,7 @@ export function AuthView() {
               }}
               className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 mode === 'register'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
               }`}
             >
@@ -273,7 +286,7 @@ export function AuthView() {
               }}
               className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 mode === 'forgot'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F2744] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
               }`}
             >
@@ -281,13 +294,13 @@ export function AuthView() {
             </button>
           </div>
 
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-1">
+          <h2 className="text-xl font-bold text-[#0F2744] dark:text-white mb-1">
             {mode === 'login' && 'Sign in to ClearLedger'}
-            {mode === 'register' && 'Create your loan ledger'}
+            {mode === 'register' && 'Create your banking ledger'}
             {mode === 'forgot' && 'Reset your password'}
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
-            {mode === 'login' && 'Access your loans, EMI schedules, and financial health tracker.'}
+            {mode === 'login' && 'Access your loans, EMI calendar, bank directory, and analytics.'}
             {mode === 'register' && 'Register with email and password or continue with Google.'}
             {mode === 'forgot' && 'Enter your registered email to receive a password reset link.'}
           </p>
@@ -300,7 +313,7 @@ export function AuthView() {
           )}
 
           {infoMsg && (
-            <div className="mb-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+            <div className="mb-4 p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span className="leading-relaxed">{infoMsg}</span>
             </div>
@@ -318,8 +331,8 @@ export function AuthView() {
                   maxLength={100}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ankita Halingali"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  placeholder="Account Holder Name"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                 />
               </div>
             )}
@@ -335,7 +348,7 @@ export function AuthView() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
               />
             </div>
 
@@ -349,7 +362,7 @@ export function AuthView() {
                     <button
                       type="button"
                       onClick={() => setMode('forgot')}
-                      className="text-xs font-medium text-emerald-800 dark:text-emerald-400 hover:underline"
+                      className="text-xs font-medium text-blue-900 dark:text-blue-400 hover:underline"
                     >
                       Forgot password?
                     </button>
@@ -363,7 +376,7 @@ export function AuthView() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                    className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
                   />
                   <button
                     type="button"
@@ -380,7 +393,7 @@ export function AuthView() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#17355C] rounded-lg transition-colors disabled:opacity-60"
             >
               {mode === 'forgot' ? <KeyRound className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
               {busy

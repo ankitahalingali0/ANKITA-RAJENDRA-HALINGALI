@@ -1,10 +1,13 @@
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
-export type LoanType = 'Personal' | 'Home' | 'Education' | 'Vehicle' | 'Gold' | 'Other';
+export type LanguageCode = 'en' | 'kn';
+export type LoanType = 'Personal' | 'Home' | 'Education' | 'Vehicle' | 'Gold' | 'Business' | 'Other';
 export type BankCategory = 'National' | 'Private' | 'Cooperative' | 'NBFC / Other';
 export type RateType = 'Fixed' | 'Floating';
 export type LoanStatus = 'Active' | 'Closed';
 export type PaymentType = 'EMI' | 'Part-Payment' | 'Loan Closure';
 export type DocumentCategory = 'Sanction Letter' | 'Repayment Receipt' | 'Loan Statement' | 'Other';
+export type CreditBureau = 'CIBIL' | 'Experian' | 'Equifax' | 'CRIF';
+export type NocStatus = 'Pending NOC' | 'NOC Received' | 'Verified Closed';
 
 export interface UserProfile {
   uid: string;
@@ -21,6 +24,20 @@ export interface UserProfile {
   otherExpense: number;
   emailRemindersEnabled: boolean;
   reminderDaysBefore: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BankRecord {
+  id: string;
+  userId: string;
+  bankName: string;
+  bankCategory: BankCategory;
+  branchName: string;
+  ifscCode: string;
+  contactPhone: string;
+  contactEmail: string;
+  notes: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -102,6 +119,41 @@ export interface LoanDocument {
   fileSize: number;
   dataUrl: string;
   ocrSummary?: string;
+  createdAt?: unknown;
+}
+
+export interface CreditScoreRecord {
+  id: string;
+  userId: string;
+  score: number;
+  bureau: CreditBureau;
+  recordedDate: string; // YYYY-MM-DD
+  utilizationPct: number;
+  onTimePct: number;
+  notes: string;
+  createdAt?: unknown;
+}
+
+export interface ClosureCertificate {
+  id: string;
+  userId: string;
+  loanId: string;
+  certificateNo: string;
+  lenderName: string;
+  closureDate: string; // YYYY-MM-DD
+  settlementAmount: number;
+  nocStatus: NocStatus;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  userId: string;
+  action: string;
+  module: string;
+  details: string;
   createdAt?: unknown;
 }
 
