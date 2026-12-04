@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Bot,
   Calculator,
   FileArchive,
   Landmark,
@@ -14,25 +15,27 @@ import {
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AppDataProvider, useAppData } from './context/AppDataContext';
+import { AppDataProvider, useAppData, type LoanInput } from './context/AppDataContext';
 import { AuthView } from './components/AuthView';
 import { DashboardView } from './components/DashboardView';
 import { LoansAndEmiView } from './components/LoansAndEmiView';
 import { CalculatorsView } from './components/CalculatorsView';
 import { FinancialHealthView } from './components/FinancialHealthView';
+import { AiAssistantView } from './components/AiAssistantView';
 import { AccountSecurityView, DocumentsVaultView } from './components/DocumentsAndAccountView';
 import { LoanFormModal } from './components/LoanFormModal';
 import { MarkPaidModal } from './components/MarkPaidModal';
 import type { Loan, ScheduledInstallment } from './types';
 
-type ActiveTab = 'dashboard' | 'loans' | 'calculators' | 'health' | 'vault' | 'account';
+type ActiveTab = 'dashboard' | 'loans' | 'calculators' | 'health' | 'assistant' | 'vault' | 'account';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { id: 'loans', label: 'Loans & EMIs', icon: Wallet },
-  { id: 'calculators', label: 'Calculators', icon: Calculator },
-  { id: 'health', label: 'Financial Health', icon: Activity },
-  { id: 'vault', label: 'Document Vault', icon: FileArchive },
+  { id: 'calculators', label: 'Calculators & Forecast', icon: Calculator },
+  { id: 'health', label: 'Risk & Health', icon: Activity },
+  { id: 'assistant', label: 'AI Assistant', icon: Bot },
+  { id: 'vault', label: 'Document OCR', icon: FileArchive },
   { id: 'account', label: 'Account & Security', icon: UserCog },
 ];
 
@@ -52,6 +55,7 @@ function WorkspaceShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
+  const [loanPrefillData, setLoanPrefillData] = useState<Partial<LoanInput> | null>(null);
   const [markPaidTarget, setMarkPaidTarget] = useState<ScheduledInstallment | null>(null);
   const [darkMode, setDarkMode] = useState(false);
 
@@ -77,6 +81,12 @@ function WorkspaceShell() {
 
   const overdueTotal = loanMetrics.reduce((s, m) => s + m.overdueCount, 0);
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+
+  const openNewLoanModal = (prefill: Partial<LoanInput> | null = null) => {
+    setEditingLoan(null);
+    setLoanPrefillData(prefill);
+    setLoanModalOpen(true);
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
@@ -197,7 +207,7 @@ function WorkspaceShell() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Top Bar (3-zone contract) */}
+        {/* Top Bar */}
         <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -217,10 +227,7 @@ function WorkspaceShell() {
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setEditingLoan(null);
-                setLoanModalOpen(true);
-              }}
+              onClick={() => openNewLoanModal(null)}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
@@ -232,10 +239,7 @@ function WorkspaceShell() {
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
-              onOpenAddLoan={() => {
-                setEditingLoan(null);
-                setLoanModalOpen(true);
-              }}
+              onOpenAddLoan={() => openNewLoanModal(null)}
               onMarkPaid={(inst) => setMarkPaidTarget(inst)}
               onNavigate={(tab) => setActiveTab(tab)}
             />
@@ -243,11 +247,9 @@ function WorkspaceShell() {
 
           {activeTab === 'loans' && (
             <LoansAndEmiView
-              onOpenAddLoan={() => {
-                setEditingLoan(null);
-                setLoanModalOpen(true);
-              }}
+              onOpenAddLoan={() => openNewLoanModal(null)}
               onEditLoan={(loan) => {
+                setLoanPrefillData(null);
                 setEditingLoan(loan);
                 setLoanModalOpen(true);
               }}
@@ -257,7 +259,10 @@ function WorkspaceShell() {
 
           {activeTab === 'calculators' && <CalculatorsView />}
           {activeTab === 'health' && <FinancialHealthView />}
-          {activeTab === 'vault' && <DocumentsVaultView />}
+          {activeTab === 'assistant' && <AiAssistantView />}
+          {activeTab === 'vault' && (
+            <DocumentsVaultView onApplyOcrLoan={(prefill) => openNewLoanModal(prefill)} />
+          )}
           {activeTab === 'account' && <AccountSecurityView />}
         </main>
       </div>
@@ -266,10 +271,12 @@ function WorkspaceShell() {
       <LoanFormModal
         open={loanModalOpen}
         editingLoan={editingLoan}
+        prefillData={loanPrefillData}
         currency={currency}
         onClose={() => {
           setLoanModalOpen(false);
           setEditingLoan(null);
+          setLoanPrefillData(null);
         }}
         onSave={async (input) => {
           if (editingLoan) {

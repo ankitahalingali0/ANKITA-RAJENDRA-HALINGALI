@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
   BellRing,
+  Building2,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -16,6 +17,9 @@ import {
 import { useAppData } from '../context/AppDataContext';
 import type { ScheduledInstallment } from '../types';
 import {
+  computeBankBreakdown,
+  computeFinancialHealthScore,
+  computePortfolioPredictions,
   formatCurrency,
   generateRepaymentSuggestions,
   getTodayIso,
@@ -25,13 +29,14 @@ import { exportLoansCsv, generatePortfolioPdfReport } from '../utils/exports';
 interface DashboardViewProps {
   onOpenAddLoan: () => void;
   onMarkPaid: (installment: ScheduledInstallment) => void;
-  onNavigate: (tab: 'loans' | 'calculators' | 'health' | 'vault') => void;
+  onNavigate: (tab: 'loans' | 'calculators' | 'health' | 'vault' | 'assistant') => void;
 }
 
 export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: DashboardViewProps) {
   const { profile, loans, payments, loanMetrics, currency, dataLoading, populateSamplePortfolio } = useAppData();
   const [seeding, setSeeding] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [autoAlertShown, setAutoAlertShown] = useState(false);
 
   const summary = useMemo(() => {
     const active = loanMetrics.filter((m) => m.loan.status === 'Active');
@@ -41,12 +46,6 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
     const totalRemaining = active.reduce((s, m) => s + m.remainingBalance, 0);
     const monthlyCommitment = active.reduce((s, m) => s + m.monthlyEmi, 0);
 
-    const payoffDates = active
-      .map((m) => m.estimatedPayoffDate)
-      .filter((d): d is string => Boolean(d))
-      .sort();
-    const debtFreeDate = payoffDates.length > 0 ? payoffDates[payoffDates.length - 1] : null;
-
     const progressPct = totalBorrowed > 0 ? Math.min(100, (principalRepaid / totalBorrowed) * 100) : 0;
 
     return {
@@ -55,10 +54,13 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
       totalRepaid,
       totalRemaining,
       monthlyCommitment,
-      debtFreeDate,
       progressPct,
     };
   }, [loanMetrics]);
+
+  const predictions = useMemo(() => computePortfolioPredictions(loanMetrics, 0), [loanMetrics]);
+  const bankBreakdown = useMemo(() => computeBankBreakdown(loanMetrics), [loanMetrics]);
+  const healthScore = useMemo(() => computeFinancialHealthScore(loanMetrics, profile), [loanMetrics, profile]);
 
   const reminders = useMemo(() => {
     const overdue: ScheduledInstallment[] = [];
@@ -79,6 +81,18 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
 
     return { overdue, dueToday, upcoming };
   }, [loanMetrics]);
+
+  // Automatic browser reminder check when permitted and user has active due/overdue alerts
+  useEffect(() => {
+    if (autoAlertShown || !profile?.emailRemindersEnabled) return;
+    const totalUrgent = reminders.overdue.length + reminders.dueToday.length;
+    if (totalUrgent > 0 && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('ClearLedger Automatic EMI Reminder', {
+        body: `Attention: ${reminders.overdue.length} overdue and ${reminders.dueToday.length} due today EMI installment(s).`,
+      });
+      setAutoAlertShown(true);
+    }
+  }, [autoAlertShown, profile?.emailRemindersEnabled, reminders.overdue.length, reminders.dueToday.length]);
 
   const monthlySpendSeries = useMemo(() => {
     const map = new Map<string, { month: string; principal: number; interest: number }>();
@@ -107,21 +121,21 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
     if (reminders.overdue.length > 0) {
       lines.push('OVERDUE EMIS:');
       reminders.overdue.forEach((r) =>
-        lines.push(`- ${r.loanName} (#${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)} due ${r.dueDate}`)
+        lines.push(`- ${r.loanName} (${r.lenderName}, #${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)} due ${r.dueDate}`)
       );
       lines.push('');
     }
     if (reminders.dueToday.length > 0) {
       lines.push('DUE TODAY:');
       reminders.dueToday.forEach((r) =>
-        lines.push(`- ${r.loanName} (#${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)}`)
+        lines.push(`- ${r.loanName} (${r.lenderName}, #${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)}`)
       );
       lines.push('');
     }
     if (reminders.upcoming.length > 0) {
       lines.push('UPCOMING EMIS:');
       reminders.upcoming.forEach((r) =>
-        lines.push(`- ${r.loanName} (#${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)} on ${r.dueDate}`)
+        lines.push(`- ${r.loanName} (${r.lenderName}, #${r.installmentNumber}): ${formatCurrency(r.emiAmount, currency)} on ${r.dueDate}`)
       );
     }
     const mailto = `mailto:${encodeURIComponent(profile?.email || '')}?subject=${encodeURIComponent(
@@ -145,7 +159,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
             ? `You have ${reminders.overdue.length} overdue, ${reminders.dueToday.length} due today, and ${reminders.upcoming.length} upcoming EMIs.`
             : `Monthly EMI commitment: ${formatCurrency(summary.monthlyCommitment, currency)}. All installments are on track.`,
       });
-      setNotifFeedback('Browser notification dispatched.');
+      setNotifFeedback('Automatic browser alerts enabled and test notification dispatched.');
     } else {
       setNotifFeedback('Notification permission was declined in your browser settings.');
     }
@@ -174,7 +188,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
           Welcome to ClearLedger, {profile?.displayName || 'Account Holder'}
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-6">
-          Add your first active loan to generate amortization schedules, track pending and overdue EMIs, predict your debt-free date, and monitor your debt-to-income health.
+          Manage loans across National, Private, and Cooperative banks, run smart debt-free predictions, scan sanction letters with AI OCR, and get personalized repayment guidance.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
@@ -199,17 +213,15 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
           >
             <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-            {seeding ? 'Populating Sample Portfolio...' : 'Load Sample Loan Portfolio'}
+            {seeding ? 'Populating Sample Portfolio...' : 'Load Multi-Bank Sample Portfolio'}
           </button>
         </div>
       </div>
     );
   }
 
-  const maxSpend = Math.max(
-    1,
-    ...monthlySpendSeries.map((s) => s.principal + s.interest)
-  );
+  const maxSpend = Math.max(1, ...monthlySpendSeries.map((s) => s.principal + s.interest));
+  const maxBankBalance = Math.max(1, ...bankBreakdown.map((b) => b.remainingBalance));
 
   return (
     <div className="space-y-6">
@@ -217,12 +229,16 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Portfolio Overview
+            Portfolio Overview &amp; Bank Reports
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {summary.activeCount} active loan{summary.activeCount === 1 ? '' : 's'} · Estimated debt-free date:{' '}
+            {summary.activeCount} active loan{summary.activeCount === 1 ? '' : 's'} · Predicted debt-free date:{' '}
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-              {summary.debtFreeDate || 'Debt Free'}
+              {predictions.baselineDebtFreeDate || 'Debt Free'}
+            </span>{' '}
+            · Health Score:{' '}
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+              {healthScore.totalScore}/100 ({healthScore.riskLevel})
             </span>
           </p>
         </div>
@@ -257,7 +273,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
             {formatCurrency(summary.totalBorrowed, currency)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Across {loans.length} loan account{loans.length === 1 ? '' : 's'}
+            Across {bankBreakdown.length} bank{bankBreakdown.length === 1 ? '' : 's'}
           </div>
         </div>
 
@@ -269,7 +285,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
             {formatCurrency(summary.totalRepaid, currency)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {payments.length} EMI installment{payments.length === 1 ? '' : 's'} cleared
+            {payments.length} payment record{payments.length === 1 ? '' : 's'}
           </div>
         </div>
 
@@ -300,19 +316,19 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {profile && profile.monthlyIncome > 0
-              ? `${((summary.monthlyCommitment / profile.monthlyIncome) * 100).toFixed(1)}% of monthly income`
-              : 'Set income in Health Tracker'}
+              ? `${healthScore.dtiRatio.toFixed(1)}% DTI · Score ${healthScore.totalScore}/100`
+              : 'Set income in Risk Analysis'}
           </div>
         </div>
       </div>
 
-      {/* Reminders & Notification Alerts + Debt-Free Suggestions */}
+      {/* Reminders & Repayment Suggestions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                EMI Reminders &amp; Payment Alerts
+                EMI Reminders &amp; Automatic Alerts
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Overdue: {reminders.overdue.length} · Due Today: {reminders.dueToday.length} · Upcoming ({profile?.reminderDaysBefore ?? 5}d): {reminders.upcoming.length}
@@ -325,7 +341,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
               >
                 <BellRing className="w-3.5 h-3.5" />
-                Browser Alert
+                Auto Alerts
               </button>
               <button
                 type="button"
@@ -387,7 +403,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
                         <span className="truncate">{item.loanName}</span>
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-                        {item.lenderName} · Installment #{item.installmentNumber} · Due {item.dueDate}
+                        {item.lenderName} ({item.bankCategory}) · #{item.installmentNumber} · Due {item.dueDate}
                       </div>
                     </div>
 
@@ -409,7 +425,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
           )}
         </div>
 
-        {/* Debt-Free Forecast & Repayment Suggestions */}
+        {/* Strategy & AI Assistant Link */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
@@ -418,7 +434,7 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
                   Repayment Strategy &amp; Forecast
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Estimated payoff milestone: <span className="font-mono font-semibold">{summary.debtFreeDate || 'N/A'}</span>
+                  Predicted debt-free date: <span className="font-mono font-semibold">{predictions.baselineDebtFreeDate || 'N/A'}</span>
                 </p>
               </div>
               <TrendingDown className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
@@ -448,43 +464,91 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
             </div>
           </div>
 
-          <div className="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => onNavigate('calculators')}
+              onClick={() => onNavigate('assistant')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:underline"
             >
-              Simulate extra prepayments
+              Ask AI Financial Assistant
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('health')}
+              onClick={() => onNavigate('calculators')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:underline"
             >
-              Check DTI health
+              Open Smart Predictions
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Charts & Loan-Wise Payment Reports */}
+      {/* Bank-Wise Reports & Monthly Spending Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Monthly Spending Chart */}
+        {/* Bank-Wise Exposure Report */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Bank-Wise Exposure Report
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Breakdown across National, Private, Cooperative, and NBFC institutions
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('loans')}
+              className="text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:underline whitespace-nowrap"
+            >
+              Manage Banks
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {bankBreakdown.map((b) => (
+              <div key={`${b.lenderName}-${b.bankCategory}`} className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-semibold text-slate-900 dark:text-white">{b.lenderName}</span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {' '}· {b.bankCategory} · {b.loanCount} loan{b.loanCount > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                    Rem: <strong className="text-slate-900 dark:text-white">{formatCurrency(b.remainingBalance, currency)}</strong> · EMI {formatCurrency(b.monthlyEmi, currency)} · {b.weightedApr.toFixed(2)}% APR
+                  </div>
+                </div>
+                <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-700"
+                    style={{ width: `${(b.remainingBalance / maxBankBalance) * 100}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Monthly Repayment Breakdown */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
           <div className="pb-4 border-b border-slate-200 dark:border-slate-800 mb-5">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Monthly Repayment Breakdown
+              Monthly Spending Breakdown
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Principal vs. interest paid across recent months
+              Principal + prepayments vs. interest across recent months
             </p>
           </div>
 
           {monthlySpendSeries.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-              Record an EMI payment to visualize monthly principal and interest spending.
+              Record an EMI or part-payment to visualize monthly principal and interest spending.
             </div>
           ) : (
             <div className="space-y-4">
@@ -513,16 +577,8 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
                         </span>
                       </div>
                       <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden flex">
-                        <div
-                          className="bg-emerald-700 h-full"
-                          style={{ width: `${pWidth}%` }}
-                          title={`Principal: ${formatCurrency(row.principal, currency)}`}
-                        />
-                        <div
-                          className="bg-amber-500 h-full"
-                          style={{ width: `${iWidth}%` }}
-                          title={`Interest: ${formatCurrency(row.interest, currency)}`}
-                        />
+                        <div className="bg-emerald-700 h-full" style={{ width: `${pWidth}%` }} />
+                        <div className="bg-amber-500 h-full" style={{ width: `${iWidth}%` }} />
                       </div>
                     </div>
                   );
@@ -530,67 +586,6 @@ export function DashboardView({ onOpenAddLoan, onMarkPaid, onNavigate }: Dashboa
               </div>
             </div>
           )}
-        </div>
-
-        {/* Loan-Wise Payment Report Table */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Loan-Wise Payment Report
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Active balances, EMI commitments, and payoff progress
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('loans')}
-              className="text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:underline whitespace-nowrap"
-            >
-              Manage All Loans
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <th className="py-2.5 pr-4">Loan</th>
-                  <th className="py-2.5 px-3 text-right">APR</th>
-                  <th className="py-2.5 px-3 text-right">EMI</th>
-                  <th className="py-2.5 px-3 text-right">Remaining</th>
-                  <th className="py-2.5 pl-3 text-right">Progress</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                {loanMetrics.map((m) => (
-                  <tr key={m.loan.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-3 pr-4">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {m.loan.name}
-                      </div>
-                      <div className="text-slate-500 dark:text-slate-400">
-                        {m.loan.loanType} · {m.loan.lenderName}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                      {m.loan.interestRate.toFixed(2)}%
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium">
-                      {formatCurrency(m.monthlyEmi, currency)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 font-semibold">
-                      {formatCurrency(m.remainingBalance, currency)}
-                    </td>
-                    <td className="py-3 pl-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
-                      {m.repaymentProgressPct.toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
       </div>
     </div>

@@ -1,7 +1,9 @@
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 export type LoanType = 'Personal' | 'Home' | 'Education' | 'Vehicle' | 'Gold' | 'Other';
+export type BankCategory = 'National' | 'Private' | 'Cooperative' | 'NBFC / Other';
 export type RateType = 'Fixed' | 'Floating';
 export type LoanStatus = 'Active' | 'Closed';
+export type PaymentType = 'EMI' | 'Part-Payment' | 'Loan Closure';
 export type DocumentCategory = 'Sanction Letter' | 'Repayment Receipt' | 'Loan Statement' | 'Other';
 
 export interface UserProfile {
@@ -28,6 +30,7 @@ export interface Loan {
   userId: string;
   name: string;
   loanType: LoanType;
+  bankCategory?: BankCategory;
   lenderName: string;
   lenderAccountNo: string;
   principalAmount: number;
@@ -46,6 +49,7 @@ export interface EmiPayment {
   id: string;
   userId: string;
   loanId: string;
+  paymentType?: PaymentType;
   installmentNumber: number;
   dueDate: string; // YYYY-MM-DD
   paidDate: string; // YYYY-MM-DD
@@ -73,6 +77,20 @@ export interface LoanOffer {
   createdAt?: unknown;
 }
 
+export interface OcrExtractedData {
+  documentType?: string;
+  lenderName?: string;
+  bankCategory?: BankCategory;
+  accountNumber?: string;
+  principalOrAmount?: number;
+  interestRate?: number;
+  tenureMonths?: number;
+  emiAmount?: number;
+  documentDate?: string;
+  referenceNumber?: string;
+  summary?: string;
+}
+
 export interface LoanDocument {
   id: string;
   userId: string;
@@ -83,6 +101,7 @@ export interface LoanDocument {
   mimeType: string;
   fileSize: number;
   dataUrl: string;
+  ocrSummary?: string;
   createdAt?: unknown;
 }
 
@@ -103,6 +122,7 @@ export interface ScheduledInstallment {
   loanId: string;
   loanName: string;
   loanType: LoanType;
+  bankCategory: BankCategory;
   lenderName: string;
   installmentNumber: number;
   dueDate: string;
@@ -110,7 +130,7 @@ export interface ScheduledInstallment {
   principalComponent: number;
   interestComponent: number;
   status: 'Paid' | 'Overdue' | 'Due Today' | 'Upcoming' | 'Scheduled';
-  daysDelta: number; // negative = overdue days, 0 = due today, positive = days until due
+  daysDelta: number;
   paymentRecord?: EmiPayment;
 }
 

@@ -30,41 +30,17 @@
           "type": "string",
           "enum": ["INR", "USD", "EUR", "GBP"]
         },
-        "monthlyIncome": {
-          "type": "number"
-        },
-        "monthlyLivingExpenses": {
-          "type": "number"
-        },
-        "housingExpense": {
-          "type": "number"
-        },
-        "utilitiesExpense": {
-          "type": "number"
-        },
-        "groceriesExpense": {
-          "type": "number"
-        },
-        "transportExpense": {
-          "type": "number"
-        },
-        "otherExpense": {
-          "type": "number"
-        },
-        "emailRemindersEnabled": {
-          "type": "boolean"
-        },
-        "reminderDaysBefore": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "monthlyIncome": { "type": "number" },
+        "monthlyLivingExpenses": { "type": "number" },
+        "housingExpense": { "type": "number" },
+        "utilitiesExpense": { "type": "number" },
+        "groceriesExpense": { "type": "number" },
+        "transportExpense": { "type": "number" },
+        "otherExpense": { "type": "number" },
+        "emailRemindersEnabled": { "type": "boolean" },
+        "reminderDaysBefore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid",
@@ -87,7 +63,7 @@
     },
     "Loan": {
       "title": "Loan",
-      "description": "Individual loan record with principal, interest rate, tenure, lender info, and repayment schedule metadata.",
+      "description": "Individual loan record with bank category (National, Private, Cooperative, NBFC), principal, interest rate, tenure, and lender info.",
       "type": "object",
       "properties": {
         "userId": {
@@ -105,6 +81,10 @@
           "type": "string",
           "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
         },
+        "bankCategory": {
+          "type": "string",
+          "enum": ["National", "Private", "Cooperative", "NBFC / Other"]
+        },
         "lenderName": {
           "type": "string",
           "minLength": 1,
@@ -115,28 +95,20 @@
           "minLength": 0,
           "maxLength": 60
         },
-        "principalAmount": {
-          "type": "number"
-        },
-        "interestRate": {
-          "type": "number"
-        },
+        "principalAmount": { "type": "number" },
+        "interestRate": { "type": "number" },
         "rateType": {
           "type": "string",
           "enum": ["Fixed", "Floating"]
         },
-        "tenureMonths": {
-          "type": "number"
-        },
+        "tenureMonths": { "type": "number" },
         "startDate": {
           "type": "string",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
-        "emiDueDay": {
-          "type": "number"
-        },
+        "emiDueDay": { "type": "number" },
         "status": {
           "type": "string",
           "enum": ["Active", "Closed"]
@@ -146,19 +118,14 @@
           "minLength": 0,
           "maxLength": 500
         },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
         "name",
         "loanType",
+        "bankCategory",
         "lenderName",
         "lenderAccountNo",
         "principalAmount",
@@ -175,7 +142,7 @@
     },
     "EmiPayment": {
       "title": "EmiPayment",
-      "description": "Recorded EMI installment or prepayment entry linked to a user's loan.",
+      "description": "Recorded EMI installment, part-payment, prepayment, or loan closure payment.",
       "type": "object",
       "properties": {
         "userId": {
@@ -190,9 +157,11 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "installmentNumber": {
-          "type": "number"
+        "paymentType": {
+          "type": "string",
+          "enum": ["EMI", "Part-Payment", "Loan Closure"]
         },
+        "installmentNumber": { "type": "number" },
         "dueDate": {
           "type": "string",
           "minLength": 10,
@@ -205,18 +174,10 @@
           "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
-        "amountPaid": {
-          "type": "number"
-        },
-        "principalComponent": {
-          "type": "number"
-        },
-        "interestComponent": {
-          "type": "number"
-        },
-        "extraPrepayment": {
-          "type": "number"
-        },
+        "amountPaid": { "type": "number" },
+        "principalComponent": { "type": "number" },
+        "interestComponent": { "type": "number" },
+        "extraPrepayment": { "type": "number" },
         "paymentMethod": {
           "type": "string",
           "minLength": 1,
@@ -232,14 +193,12 @@
           "minLength": 0,
           "maxLength": 300
         },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
         "loanId",
+        "paymentType",
         "installmentNumber",
         "dueDate",
         "paidDate",
@@ -273,31 +232,20 @@
           "type": "string",
           "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
         },
-        "amount": {
-          "type": "number"
-        },
-        "interestRate": {
-          "type": "number"
-        },
+        "amount": { "type": "number" },
+        "interestRate": { "type": "number" },
         "rateType": {
           "type": "string",
           "enum": ["Fixed", "Floating"]
         },
-        "tenureMonths": {
-          "type": "number"
-        },
-        "processingFee": {
-          "type": "number"
-        },
+        "tenureMonths": { "type": "number" },
+        "processingFee": { "type": "number" },
         "notes": {
           "type": "string",
           "minLength": 0,
           "maxLength": 300
         },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
@@ -314,7 +262,7 @@
     },
     "LoanDocument": {
       "title": "LoanDocument",
-      "description": "Uploaded loan document (sanction letter, repayment receipt, statement) stored safely within Firestore limits.",
+      "description": "Uploaded loan document with optional AI OCR extracted summary stored safely within Firestore limits.",
       "type": "object",
       "properties": {
         "userId": {
@@ -348,18 +296,18 @@
           "minLength": 1,
           "maxLength": 100
         },
-        "fileSize": {
-          "type": "number"
-        },
+        "fileSize": { "type": "number" },
         "dataUrl": {
           "type": "string",
           "minLength": 1,
           "maxLength": 980000
         },
-        "createdAt": {
+        "ocrSummary": {
           "type": "string",
-          "format": "date-time"
-        }
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
@@ -370,6 +318,7 @@
         "mimeType",
         "fileSize",
         "dataUrl",
+        "ocrSummary",
         "createdAt"
       ]
     }
@@ -381,11 +330,11 @@
     },
     "/loans/{loanId}": {
       "schema": { "$ref": "#/entities/Loan" },
-      "description": "User-owned loan accounts across categories."
+      "description": "User-owned loan accounts across national, private, cooperative banks, and NBFCs."
     },
     "/emiPayments/{paymentId}": {
       "schema": { "$ref": "#/entities/EmiPayment" },
-      "description": "EMI installment payment ledger linked to an active or closed loan."
+      "description": "EMI installment, part-payment, and loan closure ledger."
     },
     "/loanOffers/{offerId}": {
       "schema": { "$ref": "#/entities/LoanOffer" },
@@ -393,7 +342,7 @@
     },
     "/loanDocuments/{docId}": {
       "schema": { "$ref": "#/entities/LoanDocument" },
-      "description": "Loan-organized sanction letters, receipts, and statements."
+      "description": "Loan-organized sanction letters, receipts, statements, and OCR insights."
     }
   }
 }

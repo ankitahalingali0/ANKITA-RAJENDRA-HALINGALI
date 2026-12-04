@@ -1,5 +1,6 @@
 import type {
   AmortizationRow,
+  BankCategory,
   CurrencyCode,
   EmiPayment,
   Loan,
@@ -67,7 +68,6 @@ export function diffDaysIso(fromIso: string, toIso: string): number {
 export function computeFirstEmiDate(startDateIso: string, emiDueDay: number): Date {
   const start = parseIsoDate(startDateIso);
   const clampedDay = Math.min(28, Math.max(1, Math.round(emiDueDay)));
-  // First EMI falls on the next month's due day (or same month if start day <= dueDay - 15)
   const firstMonthOffset = start.getDate() <= Math.max(1, clampedDay - 15) ? 0 : 1;
   return new Date(start.getFullYear(), start.getMonth() + firstMonthOffset, clampedDay);
 }
@@ -153,7 +153,9 @@ export function computeLoanMetrics(
 
   const paymentByInstallment = new Map<number, EmiPayment>();
   for (const p of loanPayments) {
-    paymentByInstallment.set(p.installmentNumber, p);
+    if (p.paymentType !== 'Part-Payment' && p.installmentNumber >= 1) {
+      paymentByInstallment.set(p.installmentNumber, p);
+    }
   }
 
   const baseSchedule = buildAmortizationSchedule(
@@ -173,18 +175,21 @@ export function computeLoanMetrics(
   const extraPrepaidTotal = loanPayments.reduce((sum, p) => sum + (p.extraPrepayment || 0), 0);
   const interestPaid = loanPayments.reduce((sum, p) => sum + p.interestComponent, 0);
 
-  const totalPrincipalReduced = Math.min(
-    loan.principalAmount,
-    principalRepaidFromInstallments + extraPrepaidTotal
-  );
+  const totalPrincipalReduced =
+    loan.status === 'Closed'
+      ? loan.principalAmount
+      : Math.min(loan.principalAmount, principalRepaidFromInstallments + extraPrepaidTotal);
+
   const remainingBalance =
     loan.status === 'Closed' ? 0 : Math.max(0, loan.principalAmount - totalPrincipalReduced);
+
+  const bankCategory: BankCategory = loan.bankCategory || 'Private';
 
   const installments: ScheduledInstallment[] = baseSchedule.map((row) => {
     const paymentRecord = paymentByInstallment.get(row.installmentNumber);
     const daysDelta = diffDaysIso(todayIso, row.dueDate);
     let status: ScheduledInstallment['status'] = 'Scheduled';
-    if (paymentRecord || loan.status === 'Closed') {
+    if (paymentRecord || loan.status === 'Closed' || remainingBalance <= 0.5) {
       status = 'Paid';
     } else if (daysDelta < 0) {
       status = 'Overdue';
@@ -198,6 +203,7 @@ export function computeLoanMetrics(
       loanId: loan.id,
       loanName: loan.name,
       loanType: loan.loanType,
+      bankCategory,
       lenderName: loan.lenderName,
       installmentNumber: row.installmentNumber,
       dueDate: row.dueDate,
@@ -214,12 +220,11 @@ export function computeLoanMetrics(
   const overdueCount = unpaidInstallments.filter((inst) => inst.status === 'Overdue').length;
   const nextInstallment = unpaidInstallments[0] || null;
 
-  // Estimate remaining months taking extra prepayments into account
   let remainingInstallmentsCount = unpaidInstallments.length;
   let estimatedPayoffDate: string | null =
     unpaidInstallments.length > 0 ? unpaidInstallments[unpaidInstallments.length - 1].dueDate : null;
 
-  if (loan.status === 'Active' && remainingBalance > 0 && monthlyEmi > 0) {
+  if (loan.status === 'Active' && remainingBalance > 0.5 && monthlyEmi > 0) {
     const startForRemaining = nextInstallment ? nextInstallment.dueDate : todayIso;
     const r = loan.interestRate / 12 / 100;
     if (r === 0) {
@@ -253,7 +258,7 @@ export function computeLoanMetrics(
       : 0;
 
   return {
-    loan,
+    loan: { ...loan, bankCategory },
     monthlyEmi,
     scheduledTotalInterest,
     scheduledTotalRepayment,
@@ -262,7 +267,7 @@ export function computeLoanMetrics(
     interestPaid,
     extraPrepaidTotal,
     remainingBalance,
-    paidInstallmentsCount: loanPayments.length,
+    paidInstallmentsCount: loanPayments.filter((p) => p.paymentType !== 'Part-Payment').length,
     remainingInstallmentsCount,
     overdueCount,
     repaymentProgressPct,
@@ -349,7 +354,6 @@ export function simulateFixedVsFloating(
   const fixedTotalInterest =
     fixedSchedule.length > 0 ? fixedSchedule[fixedSchedule.length - 1].cumulativeInterest : 0;
 
-  // Simulate floating rate phase 1 then phase 2
   const r1 = floatingInitialRate / 12 / 100;
   const floatingInitialEmi = calculateEMI(principal, floatingInitialRate, tenureMonths);
   let bal = principal;
@@ -384,6 +388,299 @@ export function simulateFixedVsFloating(
     floatingTotalInterest,
     interestDifference: floatingTotalInterest - fixedTotalInterest,
   };
+}
+
+export interface FinancialHealthScoreResult {
+  totalScore: number; // 0..100
+  riskLevel: 'Low Risk' | 'Moderate Risk' | 'Elevated Risk' | 'High Risk';
+  dtiRatio: number;
+  emiBurdenAfterLiving: number;
+  weightedAvgApr: number;
+  pillars: {
+    label: string;
+    score: number;
+    max: number;
+    detail: string;
+  }[];
+}
+
+export function computeFinancialHealthScore(
+  metricsList: LoanComputedMetrics[],
+  profile: UserProfile | null
+): FinancialHealthScoreResult {
+  const active = metricsList.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0);
+  const monthlyEmis = active.reduce((s, m) => s + m.monthlyEmi, 0);
+  const totalBalance = active.reduce((s, m) => s + m.remainingBalance, 0);
+  const overdueCount = active.reduce((s, m) => s + m.overdueCount, 0);
+
+  const income = profile?.monthlyIncome ?? 0;
+  const living = profile?.monthlyLivingExpenses ?? 0;
+  const dtiRatio = income > 0 ? (monthlyEmis / income) * 100 : 0;
+  const surplus = income - monthlyEmis - living;
+  const savingsPct = income > 0 ? (Math.max(0, surplus) / income) * 100 : 0;
+  const disposableAfterLiving = Math.max(1, income - living);
+  const emiBurdenAfterLiving = income > 0 ? (monthlyEmis / disposableAfterLiving) * 100 : 0;
+
+  const weightedAvgApr =
+    totalBalance > 0
+      ? active.reduce((s, m) => s + m.loan.interestRate * m.remainingBalance, 0) / totalBalance
+      : 0;
+
+  // Pillar 1: DTI Strength (40 pts)
+  let dtiPts = 4;
+  if (income <= 0) dtiPts = active.length === 0 ? 30 : 15;
+  else if (dtiRatio <= 20) dtiPts = 40;
+  else if (dtiRatio <= 30) dtiPts = 34;
+  else if (dtiRatio <= 40) dtiPts = 24;
+  else if (dtiRatio <= 50) dtiPts = 14;
+
+  // Pillar 2: Payment Discipline (25 pts)
+  let disciplinePts = 25;
+  if (overdueCount === 1) disciplinePts = 14;
+  else if (overdueCount >= 2) disciplinePts = 4;
+
+  // Pillar 3: Savings Surplus (20 pts)
+  let surplusPts = 4;
+  if (income <= 0) surplusPts = 10;
+  else if (savingsPct >= 25) surplusPts = 20;
+  else if (savingsPct >= 15) surplusPts = 15;
+  else if (savingsPct >= 5) surplusPts = 10;
+
+  // Pillar 4: Interest Cost Efficiency (15 pts)
+  let ratePts = 15;
+  if (weightedAvgApr > 13) ratePts = 5;
+  else if (weightedAvgApr > 10) ratePts = 10;
+
+  const totalScore = Math.min(100, Math.max(0, dtiPts + disciplinePts + surplusPts + ratePts));
+  let riskLevel: FinancialHealthScoreResult['riskLevel'] = 'Low Risk';
+  if (totalScore < 45) riskLevel = 'High Risk';
+  else if (totalScore < 65) riskLevel = 'Elevated Risk';
+  else if (totalScore < 80) riskLevel = 'Moderate Risk';
+
+  return {
+    totalScore,
+    riskLevel,
+    dtiRatio,
+    emiBurdenAfterLiving,
+    weightedAvgApr,
+    pillars: [
+      {
+        label: 'Debt-to-Income Strength',
+        score: dtiPts,
+        max: 40,
+        detail: income > 0 ? `${dtiRatio.toFixed(1)}% DTI` : 'Set monthly income',
+      },
+      {
+        label: 'On-Time Payment Record',
+        score: disciplinePts,
+        max: 25,
+        detail: overdueCount === 0 ? 'Zero overdue EMIs' : `${overdueCount} overdue EMI(s)`,
+      },
+      {
+        label: 'Post-EMI Surplus Buffer',
+        score: surplusPts,
+        max: 20,
+        detail: income > 0 ? `${savingsPct.toFixed(1)}% monthly surplus` : 'Pending cashflow',
+      },
+      {
+        label: 'Interest Rate Efficiency',
+        score: ratePts,
+        max: 15,
+        detail: totalBalance > 0 ? `${weightedAvgApr.toFixed(2)}% weighted APR` : 'No active debt',
+      },
+    ],
+  };
+}
+
+export interface FutureEmiTimelinePoint {
+  yearOffset: number;
+  yearLabel: string;
+  monthlyEmiBurden: number;
+  remainingPrincipal: number;
+  activeLoanCount: number;
+}
+
+export interface PortfolioPredictionResult {
+  baselineDebtFreeDate: string | null;
+  acceleratedDebtFreeDate: string | null;
+  monthsSavedWithExtra: number;
+  totalFutureInterestBaseline: number;
+  totalFutureInterestAccelerated: number;
+  interestSavedWithExtra: number;
+  timeline: FutureEmiTimelinePoint[];
+}
+
+export function computePortfolioPredictions(
+  metricsList: LoanComputedMetrics[],
+  extraMonthlyBudget = 0
+): PortfolioPredictionResult {
+  const active = metricsList.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0.5);
+  if (active.length === 0) {
+    return {
+      baselineDebtFreeDate: null,
+      acceleratedDebtFreeDate: null,
+      monthsSavedWithExtra: 0,
+      totalFutureInterestBaseline: 0,
+      totalFutureInterestAccelerated: 0,
+      interestSavedWithExtra: 0,
+      timeline: [],
+    };
+  }
+
+  const today = parseIsoDate(getTodayIso());
+  const startYear = today.getFullYear();
+
+  // Baseline month-by-month simulation across all active loans
+  const statesBase = active.map((m) => ({
+    bal: m.remainingBalance,
+    rate: m.loan.interestRate / 12 / 100,
+    emi: m.monthlyEmi,
+  }));
+
+  let baseMonths = 0;
+  let baseInterest = 0;
+  const timeline: FutureEmiTimelinePoint[] = [
+    {
+      yearOffset: 0,
+      yearLabel: String(startYear),
+      monthlyEmiBurden: active.reduce((s, m) => s + m.monthlyEmi, 0),
+      remainingPrincipal: active.reduce((s, m) => s + m.remainingBalance, 0),
+      activeLoanCount: active.length,
+    },
+  ];
+
+  while (statesBase.some((s) => s.bal > 0.5) && baseMonths < 600) {
+    baseMonths++;
+    for (const s of statesBase) {
+      if (s.bal <= 0.5) continue;
+      const interest = s.bal * s.rate;
+      const princ = Math.min(s.bal, Math.max(0, s.emi - interest));
+      baseInterest += interest;
+      s.bal = Math.max(0, s.bal - princ);
+    }
+    if (baseMonths % 12 === 0 || !statesBase.some((s) => s.bal > 0.5)) {
+      const remBal = statesBase.reduce((sum, s) => sum + s.bal, 0);
+      const remCount = statesBase.filter((s) => s.bal > 0.5).length;
+      const remEmi = statesBase.reduce((sum, s) => (s.bal > 0.5 ? sum + s.emi : sum), 0);
+      const yrOff = Math.ceil(baseMonths / 12);
+      timeline.push({
+        yearOffset: yrOff,
+        yearLabel: String(startYear + yrOff),
+        monthlyEmiBurden: remEmi,
+        remainingPrincipal: remBal,
+        activeLoanCount: remCount,
+      });
+    }
+  }
+
+  // Accelerated Avalanche simulation (freed EMIs + extraMonthlyBudget roll into highest APR remaining loan)
+  const statesAcc = [...active]
+    .sort((a, b) => b.loan.interestRate - a.loan.interestRate)
+    .map((m) => ({
+      bal: m.remainingBalance,
+      rate: m.loan.interestRate / 12 / 100,
+      emi: m.monthlyEmi,
+    }));
+
+  const totalNormalEmiPool = statesAcc.reduce((s, x) => s + x.emi, 0) + Math.max(0, extraMonthlyBudget);
+  let accMonths = 0;
+  let accInterest = 0;
+
+  while (statesAcc.some((s) => s.bal > 0.5) && accMonths < 600) {
+    accMonths++;
+    let remainingPool = totalNormalEmiPool;
+
+    // Pay minimum EMIs first
+    for (const s of statesAcc) {
+      if (s.bal <= 0.5) continue;
+      const interest = s.bal * s.rate;
+      const requiredMin = Math.min(s.bal + interest, s.emi);
+      const princ = Math.max(0, requiredMin - interest);
+      accInterest += interest;
+      s.bal = Math.max(0, s.bal - princ);
+      remainingPool = Math.max(0, remainingPool - requiredMin);
+    }
+
+    // Apply surplus pool (freed EMIs + extra budget) to highest APR loan
+    for (const s of statesAcc) {
+      if (s.bal <= 0.5 || remainingPool <= 0.01) continue;
+      const extra = Math.min(s.bal, remainingPool);
+      s.bal = Math.max(0, s.bal - extra);
+      remainingPool -= extra;
+    }
+  }
+
+  const baselineDebtFreeDate = addMonthsToDate(today, baseMonths);
+  const acceleratedDebtFreeDate = addMonthsToDate(today, accMonths);
+
+  return {
+    baselineDebtFreeDate,
+    acceleratedDebtFreeDate,
+    monthsSavedWithExtra: Math.max(0, baseMonths - accMonths),
+    totalFutureInterestBaseline: baseInterest,
+    totalFutureInterestAccelerated: accInterest,
+    interestSavedWithExtra: Math.max(0, baseInterest - accInterest),
+    timeline,
+  };
+}
+
+export interface BankSummaryRow {
+  lenderName: string;
+  bankCategory: BankCategory;
+  loanCount: number;
+  totalPrincipal: number;
+  remainingBalance: number;
+  monthlyEmi: number;
+  weightedApr: number;
+}
+
+export function computeBankBreakdown(metricsList: LoanComputedMetrics[]): BankSummaryRow[] {
+  const map = new Map<
+    string,
+    {
+      lenderName: string;
+      bankCategory: BankCategory;
+      loanCount: number;
+      totalPrincipal: number;
+      remainingBalance: number;
+      monthlyEmi: number;
+      weightedAprNumerator: number;
+    }
+  >();
+
+  for (const m of metricsList) {
+    const cat = m.loan.bankCategory || 'Private';
+    const key = `${m.loan.lenderName}__${cat}`;
+    const existing = map.get(key) || {
+      lenderName: m.loan.lenderName,
+      bankCategory: cat,
+      loanCount: 0,
+      totalPrincipal: 0,
+      remainingBalance: 0,
+      monthlyEmi: 0,
+      weightedAprNumerator: 0,
+    };
+    existing.loanCount += 1;
+    existing.totalPrincipal += m.loan.principalAmount;
+    if (m.loan.status === 'Active') {
+      existing.remainingBalance += m.remainingBalance;
+      existing.monthlyEmi += m.monthlyEmi;
+      existing.weightedAprNumerator += m.loan.interestRate * m.remainingBalance;
+    }
+    map.set(key, existing);
+  }
+
+  return Array.from(map.values())
+    .map((r) => ({
+      lenderName: r.lenderName,
+      bankCategory: r.bankCategory,
+      loanCount: r.loanCount,
+      totalPrincipal: r.totalPrincipal,
+      remainingBalance: r.remainingBalance,
+      monthlyEmi: r.monthlyEmi,
+      weightedApr: r.remainingBalance > 0 ? r.weightedAprNumerator / r.remainingBalance : 0,
+    }))
+    .sort((a, b) => b.remainingBalance - a.remainingBalance);
 }
 
 export function generateRepaymentSuggestions(
@@ -431,7 +728,7 @@ export function generateRepaymentSuggestions(
     );
     suggestions.push({
       title: `Prioritize "${highestRateLoan.loan.name}" (${highestRateLoan.loan.interestRate}% APR) via Avalanche`,
-      detail: `This carries your highest interest rate. Adding ${formatCurrency(
+      detail: `Held with ${highestRateLoan.loan.lenderName} (${highestRateLoan.loan.bankCategory || 'Private'}). Adding ${formatCurrency(
         extraSample,
         currency
       )}/mo extra saves ${formatCurrency(sim.interestSaved, currency)} in interest and cuts ${

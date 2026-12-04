@@ -1,23 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { LoanInput } from '../context/AppDataContext';
-import type { CurrencyCode, Loan, LoanStatus, LoanType, RateType } from '../types';
+import type { BankCategory, CurrencyCode, Loan, LoanStatus, LoanType, RateType } from '../types';
 import { calculateEMI, formatCurrency, getTodayIso } from '../utils/finance';
 
 interface LoanFormModalProps {
   open: boolean;
   editingLoan: Loan | null;
+  prefillData?: Partial<LoanInput> | null;
   currency: CurrencyCode;
   onClose: () => void;
   onSave: (input: LoanInput) => Promise<void>;
 }
 
 const LOAN_TYPES: LoanType[] = ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Other'];
+const BANK_CATEGORIES: BankCategory[] = ['National', 'Private', 'Cooperative', 'NBFC / Other'];
 const RATE_TYPES: RateType[] = ['Fixed', 'Floating'];
 
-export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: LoanFormModalProps) {
+export function LoanFormModal({
+  open,
+  editingLoan,
+  prefillData,
+  currency,
+  onClose,
+  onSave,
+}: LoanFormModalProps) {
   const [name, setName] = useState('');
   const [loanType, setLoanType] = useState<LoanType>('Home');
+  const [bankCategory, setBankCategory] = useState<BankCategory>('National');
   const [lenderName, setLenderName] = useState('');
   const [lenderAccountNo, setLenderAccountNo] = useState('');
   const [principalAmount, setPrincipalAmount] = useState('1000000');
@@ -35,6 +45,7 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
     if (editingLoan) {
       setName(editingLoan.name);
       setLoanType(editingLoan.loanType);
+      setBankCategory(editingLoan.bankCategory || 'Private');
       setLenderName(editingLoan.lenderName);
       setLenderAccountNo(editingLoan.lenderAccountNo || '');
       setPrincipalAmount(String(editingLoan.principalAmount));
@@ -45,9 +56,24 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
       setEmiDueDay(String(editingLoan.emiDueDay));
       setStatus(editingLoan.status);
       setNotes(editingLoan.notes || '');
+    } else if (prefillData) {
+      setName(prefillData.name || '');
+      setLoanType(prefillData.loanType || 'Personal');
+      setBankCategory(prefillData.bankCategory || 'National');
+      setLenderName(prefillData.lenderName || '');
+      setLenderAccountNo(prefillData.lenderAccountNo || '');
+      setPrincipalAmount(String(prefillData.principalAmount || 500000));
+      setInterestRate(String(prefillData.interestRate ?? 9.5));
+      setRateType(prefillData.rateType || 'Fixed');
+      setTenureMonths(String(prefillData.tenureMonths || 36));
+      setStartDate(prefillData.startDate || getTodayIso());
+      setEmiDueDay(String(prefillData.emiDueDay || 5));
+      setStatus('Active');
+      setNotes(prefillData.notes || '');
     } else {
       setName('');
       setLoanType('Personal');
+      setBankCategory('National');
       setLenderName('');
       setLenderAccountNo('');
       setPrincipalAmount('500000');
@@ -60,7 +86,7 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
       setNotes('');
     }
     setError(null);
-  }, [editingLoan, open]);
+  }, [editingLoan, prefillData, open]);
 
   if (!open) return null;
 
@@ -100,6 +126,7 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
       await onSave({
         name: name.trim(),
         loanType,
+        bankCategory,
         lenderName: lenderName.trim(),
         lenderAccountNo: lenderAccountNo.trim(),
         principalAmount: p,
@@ -125,10 +152,10 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-5">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              {editingLoan ? 'Edit Loan Details' : 'Add New Loan'}
+              {editingLoan ? 'Edit Loan Details' : 'Add New Bank Loan'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Enter lender terms to generate EMI schedule and track repayments.
+              Select bank sector (National, Private, Cooperative) and terms to track EMIs.
             </p>
           </div>
           <button
@@ -159,31 +186,49 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
                 maxLength={120}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Home Mortgage"
+                placeholder="e.g., SBI Home Mortgage"
                 className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Loan Category
-              </label>
-              <select
-                value={loanType}
-                onChange={(e) => setLoanType(e.target.value as LoanType)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              >
-                {LOAN_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t} Loan
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Loan Category
+                </label>
+                <select
+                  value={loanType}
+                  onChange={(e) => setLoanType(e.target.value as LoanType)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                >
+                  {LOAN_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Bank Sector
+                </label>
+                <select
+                  value={bankCategory}
+                  onChange={(e) => setBankCategory(e.target.value as BankCategory)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                >
+                  {BANK_CATEGORIES.map((bc) => (
+                    <option key={bc} value={bc}>
+                      {bc}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Lender / Bank Name
+                Bank / Lender Name
               </label>
               <input
                 type="text"
@@ -191,7 +236,7 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
                 maxLength={120}
                 value={lenderName}
                 onChange={(e) => setLenderName(e.target.value)}
-                placeholder="e.g., HDFC Bank"
+                placeholder="e.g., State Bank of India, HDFC, Saraswat Co-op"
                 className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>
@@ -337,7 +382,7 @@ export function LoanFormModal({ open, editingLoan, currency, onClose, onSave }: 
               maxLength={500}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Prepayment clauses, collateral details, or co-applicant info..."
+              placeholder="Prepayment clauses, collateral details, or branch notes..."
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
             />
           </div>

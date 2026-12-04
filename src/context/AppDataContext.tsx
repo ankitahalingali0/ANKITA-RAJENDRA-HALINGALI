@@ -28,6 +28,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  BankCategory,
   CurrencyCode,
   DocumentCategory,
   EmiPayment,
@@ -37,6 +38,7 @@ import type {
   LoanOffer,
   LoanStatus,
   LoanType,
+  PaymentType,
   RateType,
   UserProfile,
 } from '../types';
@@ -45,6 +47,7 @@ import { computeLoanMetrics, getTodayIso } from '../utils/finance';
 export interface LoanInput {
   name: string;
   loanType: LoanType;
+  bankCategory: BankCategory;
   lenderName: string;
   lenderAccountNo: string;
   principalAmount: number;
@@ -59,6 +62,7 @@ export interface LoanInput {
 
 export interface PaymentInput {
   loanId: string;
+  paymentType?: PaymentType;
   installmentNumber: number;
   dueDate: string;
   paidDate: string;
@@ -90,6 +94,7 @@ export interface DocumentInput {
   mimeType: string;
   fileSize: number;
   dataUrl: string;
+  ocrSummary?: string;
 }
 
 interface AppDataContextValue {
@@ -111,6 +116,7 @@ interface AppDataContextValue {
   resendVerification: () => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
   logout: () => Promise<void>;
+  getIdToken: () => Promise<string>;
   saveProfile: (updates: {
     displayName: string;
     phone: string;
@@ -129,12 +135,14 @@ interface AppDataContextValue {
   }) => Promise<void>;
   addLoan: (input: LoanInput) => Promise<string>;
   updateLoan: (loanId: string, input: LoanInput) => Promise<void>;
+  closeLoan: (loanId: string) => Promise<void>;
   deleteLoan: (loanId: string) => Promise<void>;
   recordEmiPayment: (input: PaymentInput) => Promise<void>;
   deleteEmiPayment: (paymentId: string) => Promise<void>;
   addLoanOffer: (input: OfferInput) => Promise<void>;
   deleteLoanOffer: (offerId: string) => Promise<void>;
   uploadLoanDocument: (input: DocumentInput) => Promise<void>;
+  updateDocumentOcrSummary: (docId: string, ocrSummary: string) => Promise<void>;
   deleteLoanDocument: (docId: string) => Promise<void>;
   populateSamplePortfolio: () => Promise<void>;
 }
@@ -179,7 +187,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     const uid = user.uid;
     const userDocRef = doc(db, 'users', uid);
 
-    // Ensure profile exists on first verified login
     const ensureProfile = async () => {
       try {
         const snap = await getDoc(userDocRef);
@@ -326,6 +333,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     await signOut(auth);
   };
 
+  const getIdToken = async () => {
+    if (!auth.currentUser) throw new Error('Not signed in');
+    return auth.currentUser.getIdToken();
+  };
+
   const saveProfile = async (updates: {
     displayName: string;
     phone: string;
@@ -384,6 +396,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         userId: user.uid,
         name: clampStr(input.name, 120),
         loanType: input.loanType,
+        bankCategory: input.bankCategory || 'Private',
         lenderName: clampStr(input.lenderName, 120),
         lenderAccountNo: clampStr(input.lenderAccountNo, 60),
         principalAmount: Math.max(1, Number(input.principalAmount)),
@@ -411,6 +424,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await updateDoc(ref, {
         name: clampStr(input.name, 120),
         loanType: input.loanType,
+        bankCategory: input.bankCategory || 'Private',
         lenderName: clampStr(input.lenderName, 120),
         lenderAccountNo: clampStr(input.lenderAccountNo, 60),
         principalAmount: Math.max(1, Number(input.principalAmount)),
@@ -428,10 +442,25 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const closeLoan = async (loanId: string) => {
+    if (!user) return;
+    const target = loans.find((l) => l.id === loanId);
+    if (!target) return;
+    const ref = doc(db, 'loans', loanId);
+    try {
+      await updateDoc(ref, {
+        bankCategory: target.bankCategory || 'Private',
+        status: 'Closed',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${loanId}`);
+    }
+  };
+
   const deleteLoan = async (loanId: string) => {
     if (!user) return;
     try {
-      // Delete associated payments and documents owned by user first
       const relatedPayments = payments.filter((p) => p.loanId === loanId);
       for (const p of relatedPayments) {
         await deleteDoc(doc(db, 'emiPayments', p.id));
@@ -452,7 +481,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await addDoc(collection(db, 'emiPayments'), {
         userId: user.uid,
         loanId: input.loanId,
-        installmentNumber: Math.min(600, Math.max(1, Math.round(input.installmentNumber))),
+        paymentType: input.paymentType || 'EMI',
+        installmentNumber: Math.min(600, Math.max(0, Math.round(input.installmentNumber))),
         dueDate: input.dueDate,
         paidDate: input.paidDate,
         amountPaid: Math.max(0.01, Number(input.amountPaid)),
@@ -522,10 +552,22 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         mimeType: clampStr(input.mimeType || 'application/octet-stream', 100),
         fileSize: input.fileSize,
         dataUrl: input.dataUrl,
+        ocrSummary: clampStr(input.ocrSummary || '', 2000),
         createdAt: serverTimestamp(),
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'loanDocuments');
+    }
+  };
+
+  const updateDocumentOcrSummary = async (docId: string, ocrSummary: string) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'loanDocuments', docId), {
+        ocrSummary: clampStr(ocrSummary, 2000),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `loanDocuments/${docId}`);
     }
   };
 
@@ -552,23 +594,25 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     const homeLoanId = await addLoan({
       name: 'Primary Residence Mortgage',
       loanType: 'Home',
-      lenderName: 'HDFC Home Finance',
-      lenderAccountNo: 'HF-9028412',
+      bankCategory: 'National',
+      lenderName: 'State Bank of India',
+      lenderAccountNo: 'SBI-9028412',
       principalAmount: 4500000,
-      interestRate: 8.55,
+      interestRate: 8.5,
       rateType: 'Floating',
       tenureMonths: 240,
       startDate: d(6, 1),
       emiDueDay: Math.min(28, today.getDate()),
       status: 'Active',
-      notes: 'Floating repo-linked housing loan with zero prepayment penalty.',
+      notes: 'Nationalized bank repo-linked housing loan with zero prepayment penalty.',
     });
 
     const carLoanId = await addLoan({
       name: 'Hybrid SUV Auto Loan',
       loanType: 'Vehicle',
-      lenderName: 'ICICI Auto Credit',
-      lenderAccountNo: 'AL-441029',
+      bankCategory: 'Private',
+      lenderName: 'HDFC Bank',
+      lenderAccountNo: 'HDFC-441029',
       principalAmount: 950000,
       interestRate: 9.4,
       rateType: 'Fixed',
@@ -576,14 +620,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       startDate: d(4, 1),
       emiDueDay: Math.min(28, Math.max(1, today.getDate() + 3 > 28 ? 5 : today.getDate() + 3)),
       status: 'Active',
-      notes: '5-year fixed auto finance.',
+      notes: '5-year private bank fixed auto finance.',
     });
 
-    const personalLoanId = await addLoan({
-      name: 'Home Studio Renovation',
+    const coopLoanId = await addLoan({
+      name: 'Business Equipment & Studio Loan',
       loanType: 'Personal',
-      lenderName: 'Axis Personal Credit',
-      lenderAccountNo: 'PL-773190',
+      bankCategory: 'Cooperative',
+      lenderName: 'Saraswat Cooperative Bank',
+      lenderAccountNo: 'SCB-773190',
       principalAmount: 350000,
       interestRate: 13.75,
       rateType: 'Fixed',
@@ -591,16 +636,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       startDate: d(3, 1),
       emiDueDay: Math.min(28, Math.max(1, today.getDate() - 2 < 1 ? 1 : today.getDate() - 2)),
       status: 'Active',
-      notes: 'High-APR personal loan — priority candidate for Avalanche payoff.',
+      notes: 'Cooperative bank term loan — priority candidate for Avalanche payoff.',
     });
 
-    // Record initial paid installments for home & car loans (leaving personal loan with 1 overdue for reminder demo!)
     const { buildAmortizationSchedule } = await import('../utils/finance');
-    const homeSched = buildAmortizationSchedule(4500000, 8.55, 240, d(6, 1), Math.min(28, today.getDate()));
+    const homeSched = buildAmortizationSchedule(4500000, 8.5, 240, d(6, 1), Math.min(28, today.getDate()));
     for (let i = 0; i < 4 && i < homeSched.length; i++) {
       const r = homeSched[i];
       await recordEmiPayment({
         loanId: homeLoanId,
+        paymentType: 'EMI',
         installmentNumber: r.installmentNumber,
         dueDate: r.dueDate,
         paidDate: r.dueDate,
@@ -625,6 +670,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       const r = carSched[i];
       await recordEmiPayment({
         loanId: carLoanId,
+        paymentType: 'EMI',
         installmentNumber: r.installmentNumber,
         dueDate: r.dueDate,
         paidDate: r.dueDate,
@@ -638,17 +684,18 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    const persSched = buildAmortizationSchedule(
+    const coopSched = buildAmortizationSchedule(
       350000,
       13.75,
       36,
       d(3, 1),
       Math.min(28, Math.max(1, today.getDate() - 2 < 1 ? 1 : today.getDate() - 2))
     );
-    if (persSched.length > 0) {
-      const r = persSched[0];
+    if (coopSched.length > 0) {
+      const r = coopSched[0];
       await recordEmiPayment({
-        loanId: personalLoanId,
+        loanId: coopLoanId,
+        paymentType: 'EMI',
         installmentNumber: r.installmentNumber,
         dueDate: r.dueDate,
         paidDate: r.dueDate,
@@ -663,7 +710,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
 
     await addLoanOffer({
-      lenderName: 'SBI Housing Finance',
+      lenderName: 'Bank of Baroda (National)',
       loanType: 'Home',
       amount: 4500000,
       interestRate: 8.4,
@@ -673,7 +720,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       notes: 'Balance transfer quote',
     });
     await addLoanOffer({
-      lenderName: 'Kotak Prime',
+      lenderName: 'ICICI Bank (Private)',
       loanType: 'Home',
       amount: 4500000,
       interestRate: 8.75,
@@ -705,16 +752,19 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         resendVerification,
         refreshVerificationStatus,
         logout,
+        getIdToken,
         saveProfile,
         saveFinancialHealth,
         addLoan,
         updateLoan,
+        closeLoan,
         deleteLoan,
         recordEmiPayment,
         deleteEmiPayment,
         addLoanOffer,
         deleteLoanOffer,
         uploadLoanDocument,
+        updateDocumentOcrSummary,
         deleteLoanDocument,
         populateSamplePortfolio,
       }}

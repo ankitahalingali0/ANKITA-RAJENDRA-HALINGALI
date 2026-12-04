@@ -7,7 +7,7 @@ import type {
   LoanComputedMetrics,
   UserProfile,
 } from '../types';
-import { formatCurrency, getTodayIso } from './finance';
+import { computeBankBreakdown, formatCurrency, getTodayIso } from './finance';
 
 function triggerDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -36,6 +36,7 @@ export function exportLoansCsv(
   const headers = [
     'Loan Name',
     'Category',
+    'Bank Category',
     'Lender',
     'Account No',
     'Rate Type',
@@ -53,6 +54,7 @@ export function exportLoansCsv(
   const rows = metricsList.map((m) => [
     m.loan.name,
     m.loan.loanType,
+    m.loan.bankCategory || 'Private',
     m.loan.lenderName,
     m.loan.lenderAccountNo || '-',
     m.loan.rateType,
@@ -69,11 +71,36 @@ export function exportLoansCsv(
 
   const csvLines = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))];
 
+  const bankRows = computeBankBreakdown(metricsList);
+  if (bankRows.length > 0) {
+    csvLines.push('');
+    csvLines.push('Bank-Wise Exposure Report');
+    csvLines.push(
+      ['Bank / Lender', 'Bank Category', 'Loans', `Remaining Balance (${currency})`, `Monthly EMI (${currency})`, 'Weighted APR (%)']
+        .map(escapeCsvCell)
+        .join(',')
+    );
+    for (const b of bankRows) {
+      csvLines.push(
+        [
+          b.lenderName,
+          b.bankCategory,
+          b.loanCount,
+          Math.round(b.remainingBalance),
+          Math.round(b.monthlyEmi),
+          b.weightedApr.toFixed(2),
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+  }
+
   if (payments.length > 0) {
     csvLines.push('');
-    csvLines.push('Payment History');
+    csvLines.push('Payment & Prepayment History');
     csvLines.push(
-      ['Loan ID', 'Installment #', 'Due Date', 'Paid Date', 'Amount Paid', 'Principal', 'Interest', 'Extra Prepayment', 'Method', 'Reference']
+      ['Loan ID', 'Type', 'Installment #', 'Due Date', 'Paid Date', 'Amount Paid', 'Principal', 'Interest', 'Extra Prepayment', 'Method', 'Reference']
         .map(escapeCsvCell)
         .join(',')
     );
@@ -81,6 +108,7 @@ export function exportLoansCsv(
       csvLines.push(
         [
           p.loanId,
+          p.paymentType || 'EMI',
           p.installmentNumber,
           p.dueDate,
           p.paidDate,
@@ -140,10 +168,9 @@ export function generatePortfolioPdfReport(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const today = getTodayIso();
 
-  // Header
   doc.setFontSize(18);
   doc.setTextColor(15, 23, 42);
-  doc.text('ClearLedger — Loan & EMI Portfolio Report', 40, 48);
+  doc.text('ClearLedger — Loan & Bank Portfolio Report', 40, 48);
 
   doc.setFontSize(10);
   doc.setTextColor(71, 85, 105);
@@ -184,16 +211,15 @@ export function generatePortfolioPdfReport(
 
   autoTable(doc, {
     startY: loanTableStart + 32,
-    head: [['Loan', 'Lender', 'Type', 'APR', 'EMI', 'Remaining', 'Progress', 'Next Due']],
+    head: [['Loan', 'Bank (Category)', 'Type', 'APR', 'EMI', 'Remaining', 'Progress']],
     body: metricsList.map((m) => [
       m.loan.name,
-      m.loan.lenderName,
+      `${m.loan.lenderName} (${m.loan.bankCategory || 'Private'})`,
       m.loan.loanType,
       `${m.loan.interestRate.toFixed(2)}%`,
       formatCurrency(m.monthlyEmi, currency),
       formatCurrency(m.remainingBalance, currency),
       `${m.repaymentProgressPct.toFixed(1)}%`,
-      m.nextDueDate || 'Paid Off',
     ]),
     theme: 'striped',
     headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5 },
@@ -201,11 +227,36 @@ export function generatePortfolioPdfReport(
     margin: { left: 40, right: 40 },
   });
 
-  if (payments.length > 0) {
-    const payStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 260;
+  const bankRows = computeBankBreakdown(metricsList);
+  if (bankRows.length > 0) {
+    const bankStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 240;
     doc.setFontSize(12);
     doc.setTextColor(15, 23, 42);
-    doc.text('Recent EMI Payment History', 40, payStart + 24);
+    doc.text('Bank-Wise Exposure Report', 40, bankStart + 24);
+
+    autoTable(doc, {
+      startY: bankStart + 32,
+      head: [['Bank / Lender', 'Sector', 'Loans', 'Remaining Balance', 'Monthly EMI', 'Weighted APR']],
+      body: bankRows.map((b) => [
+        b.lenderName,
+        b.bankCategory,
+        String(b.loanCount),
+        formatCurrency(b.remainingBalance, currency),
+        formatCurrency(b.monthlyEmi, currency),
+        `${b.weightedApr.toFixed(2)}%`,
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [13, 92, 75], textColor: 255, fontSize: 8.5 },
+      bodyStyles: { fontSize: 8.5 },
+      margin: { left: 40, right: 40 },
+    });
+  }
+
+  if (payments.length > 0) {
+    const payStart = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 320;
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Recent Payment & Prepayment History', 40, payStart + 24);
 
     const loanNameMap = new Map(metricsList.map((m) => [m.loan.id, m.loan.name]));
     const recentPayments = [...payments]
@@ -214,11 +265,10 @@ export function generatePortfolioPdfReport(
 
     autoTable(doc, {
       startY: payStart + 32,
-      head: [['Loan', 'Inst #', 'Due Date', 'Paid Date', 'Amount', 'Method']],
+      head: [['Loan', 'Type', 'Paid Date', 'Amount', 'Method']],
       body: recentPayments.map((p) => [
         loanNameMap.get(p.loanId) || p.loanId,
-        `#${p.installmentNumber}`,
-        p.dueDate,
+        p.paymentType || 'EMI',
         p.paidDate,
         formatCurrency(p.amountPaid, currency),
         p.paymentMethod,

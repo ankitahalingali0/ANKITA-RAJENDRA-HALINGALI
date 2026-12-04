@@ -42,8 +42,16 @@ service cloud.firestore {
       return val is string && val in ['Personal', 'Home', 'Education', 'Vehicle', 'Gold', 'Other'];
     }
 
+    function isValidBankCategory(val) {
+      return val is string && val in ['National', 'Private', 'Cooperative', 'NBFC / Other'];
+    }
+
     function isValidRateType(val) {
       return val is string && val in ['Fixed', 'Floating'];
+    }
+
+    function isValidPaymentType(val) {
+      return val is string && val in ['EMI', 'Part-Payment', 'Loan Closure'];
     }
 
     // =========================================================================
@@ -83,11 +91,11 @@ service cloud.firestore {
 
     function isValidLoan(data) {
       return data.keys().hasAll([
-        'userId', 'name', 'loanType', 'lenderName', 'lenderAccountNo',
+        'userId', 'name', 'loanType', 'bankCategory', 'lenderName', 'lenderAccountNo',
         'principalAmount', 'interestRate', 'rateType', 'tenureMonths',
         'startDate', 'emiDueDay', 'status', 'notes', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'userId', 'name', 'loanType', 'lenderName', 'lenderAccountNo',
+        'userId', 'name', 'loanType', 'bankCategory', 'lenderName', 'lenderAccountNo',
         'principalAmount', 'interestRate', 'rateType', 'tenureMonths',
         'startDate', 'emiDueDay', 'status', 'notes', 'createdAt', 'updatedAt'
       ])
@@ -95,6 +103,7 @@ service cloud.firestore {
       && data.userId == request.auth.uid
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
       && isValidLoanType(data.loanType)
+      && isValidBankCategory(data.bankCategory)
       && data.lenderName is string && data.lenderName.size() >= 1 && data.lenderName.size() <= 120
       && data.lenderAccountNo is string && data.lenderAccountNo.size() <= 60
       && data.principalAmount is number && data.principalAmount > 0 && data.principalAmount <= 10000000000
@@ -111,18 +120,19 @@ service cloud.firestore {
 
     function isValidEmiPayment(data) {
       return data.keys().hasAll([
-        'userId', 'loanId', 'installmentNumber', 'dueDate', 'paidDate',
+        'userId', 'loanId', 'paymentType', 'installmentNumber', 'dueDate', 'paidDate',
         'amountPaid', 'principalComponent', 'interestComponent', 'extraPrepayment',
         'paymentMethod', 'referenceNo', 'notes', 'createdAt'
       ]) && data.keys().hasOnly([
-        'userId', 'loanId', 'installmentNumber', 'dueDate', 'paidDate',
+        'userId', 'loanId', 'paymentType', 'installmentNumber', 'dueDate', 'paidDate',
         'amountPaid', 'principalComponent', 'interestComponent', 'extraPrepayment',
         'paymentMethod', 'referenceNo', 'notes', 'createdAt'
       ])
       && isValidId(data.userId)
       && data.userId == request.auth.uid
       && isValidId(data.loanId)
-      && data.installmentNumber is number && data.installmentNumber >= 1 && data.installmentNumber <= 600
+      && isValidPaymentType(data.paymentType)
+      && data.installmentNumber is number && data.installmentNumber >= 0 && data.installmentNumber <= 600
       && isDateString(data.dueDate)
       && isDateString(data.paidDate)
       && data.amountPaid is number && data.amountPaid > 0 && data.amountPaid <= 10000000000
@@ -159,10 +169,10 @@ service cloud.firestore {
     function isValidLoanDocument(data) {
       return data.keys().hasAll([
         'userId', 'loanId', 'title', 'category', 'fileName',
-        'mimeType', 'fileSize', 'dataUrl', 'createdAt'
+        'mimeType', 'fileSize', 'dataUrl', 'ocrSummary', 'createdAt'
       ]) && data.keys().hasOnly([
         'userId', 'loanId', 'title', 'category', 'fileName',
-        'mimeType', 'fileSize', 'dataUrl', 'createdAt'
+        'mimeType', 'fileSize', 'dataUrl', 'ocrSummary', 'createdAt'
       ])
       && isValidId(data.userId)
       && data.userId == request.auth.uid
@@ -173,6 +183,7 @@ service cloud.firestore {
       && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 100
       && data.fileSize is number && data.fileSize > 0 && data.fileSize <= 750000
       && data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 980000
+      && data.ocrSummary is string && data.ocrSummary.size() <= 2000
       && data.createdAt is timestamp;
     }
 
@@ -235,7 +246,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'loanType', 'lenderName', 'lenderAccountNo',
+            'name', 'loanType', 'bankCategory', 'lenderName', 'lenderAccountNo',
             'principalAmount', 'interestRate', 'rateType', 'tenureMonths',
             'startDate', 'emiDueDay', 'status', 'notes', 'updatedAt'
           ]) ||
@@ -275,7 +286,14 @@ service cloud.firestore {
         && isValidLoanDocument(incoming())
         && incoming().createdAt == request.time
         && ownsLoan(incoming().loanId);
-      allow update: if false;
+      allow update: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidLoanDocument(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().loanId == existing().loanId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ocrSummary']);
       allow delete: if isValidId(docId) && isOwner(existing().userId);
     }
   }

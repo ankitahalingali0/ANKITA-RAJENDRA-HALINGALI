@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, Download, Plus, Trash2 } from 'lucide-react';
+import { ArrowDownRight, CalendarCheck, Download, Plus, Trash2 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import type { LoanType, RateType } from '../types';
 import {
   buildAmortizationSchedule,
   calculateEMI,
+  computePortfolioPredictions,
   formatCurrency,
   getTodayIso,
   simulateFixedVsFloating,
@@ -12,7 +13,7 @@ import {
 } from '../utils/finance';
 import { exportAmortizationCsv } from '../utils/exports';
 
-type CalcTab = 'emi' | 'prepayment' | 'rates' | 'multiloan';
+type CalcTab = 'emi' | 'prepayment' | 'predictions' | 'rates' | 'multiloan';
 
 export function CalculatorsView() {
   const { loanMetrics, offers, currency, addLoanOffer, deleteLoanOffer } = useAppData();
@@ -34,6 +35,9 @@ export function CalculatorsView() {
   const [annualLumpSum, setAnnualLumpSum] = useState(50000);
   const [oneTimeLumpSum, setOneTimeLumpSum] = useState(100000);
 
+  // Module 8: Smart Prediction System state
+  const [portfolioExtraMonthly, setPortfolioExtraMonthly] = useState(5000);
+
   // I. Offer Comparison + Fixed vs Floating state
   const [offerLender, setOfferLender] = useState('');
   const [offerLoanType, setOfferLoanType] = useState<LoanType>('Home');
@@ -52,7 +56,6 @@ export function CalculatorsView() {
   // L. Multi-Loan Comparison priority mode
   const [priorityMode, setPriorityMode] = useState<'avalanche' | 'snowball'>('avalanche');
 
-  // Smart EMI computations
   const emiValue = useMemo(() => calculateEMI(principal, rate, tenureMonths), [principal, rate, tenureMonths]);
   const schedule = useMemo(
     () => buildAmortizationSchedule(principal, rate, tenureMonths, getTodayIso(), 5),
@@ -66,7 +69,11 @@ export function CalculatorsView() {
   const emiLoanB = calculateEMI(loanBPrincipal, loanBRate, loanBTenure);
   const totalRepayLoanB = emiLoanB * loanBTenure;
 
-  // Prepayment computation
+  const activeLoans = useMemo(
+    () => loanMetrics.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0),
+    [loanMetrics]
+  );
+
   const selectedPrepLoan = useMemo(
     () => loanMetrics.find((m) => m.loan.id === prepLoanId) || null,
     [loanMetrics, prepLoanId]
@@ -80,7 +87,11 @@ export function CalculatorsView() {
     return simulatePrepayment(p, r, t, getTodayIso(), dueDay, extraMonthly, annualLumpSum, oneTimeLumpSum);
   }, [selectedPrepLoan, principal, rate, tenureMonths, extraMonthly, annualLumpSum, oneTimeLumpSum]);
 
-  // Fixed vs Floating computation
+  const portfolioPrediction = useMemo(
+    () => computePortfolioPredictions(loanMetrics, portfolioExtraMonthly),
+    [loanMetrics, portfolioExtraMonthly]
+  );
+
   const fixedVsFloating = useMemo(
     () =>
       simulateFixedVsFloating(
@@ -92,12 +103,6 @@ export function CalculatorsView() {
         shiftAfterMonths
       ),
     [principal, tenureMonths, fixedCompRate, floatingStartRate, floatingShiftPct, shiftAfterMonths]
-  );
-
-  // Multi-loan comparison
-  const activeLoans = useMemo(
-    () => loanMetrics.filter((m) => m.loan.status === 'Active' && m.remainingBalance > 0),
-    [loanMetrics]
   );
 
   const sortedPriorityLoans = useMemo(() => {
@@ -113,15 +118,20 @@ export function CalculatorsView() {
     return [...activeLoans].sort((a, b) => b.loan.interestRate - a.loan.interestRate)[0];
   }, [activeLoans]);
 
+  const maxTimelineEmi = Math.max(
+    1,
+    ...(portfolioPrediction.timeline.map((t) => t.monthlyEmiBurden) || [1])
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Calculators &amp; Strategy Planners
+            Calculators &amp; Smart Predictions
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            EMI schedules, prepayment savings, lender offer comparisons, and multi-loan payoff priority.
+            EMI schedules, prepayment savings, debt-free &amp; future EMI burden predictions, and multi-loan priority.
           </p>
         </div>
 
@@ -129,6 +139,7 @@ export function CalculatorsView() {
           {[
             { id: 'emi', label: 'Smart EMI & Schedule' },
             { id: 'prepayment', label: 'Prepayment Planner' },
+            { id: 'predictions', label: 'Smart Predictions' },
             { id: 'rates', label: 'Rates & Offers' },
             { id: 'multiloan', label: 'Multi-Loan Compare' },
           ].map((t) => (
@@ -148,11 +159,10 @@ export function CalculatorsView() {
         </div>
       </div>
 
-      {/* C. SMART EMI CALCULATOR */}
+      {/* SMART EMI CALCULATOR */}
       {subTab === 'emi' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Inputs */}
             <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 Loan Parameters
@@ -235,7 +245,6 @@ export function CalculatorsView() {
               </div>
             </div>
 
-            {/* Results & Rate Comparison */}
             <div className="lg:col-span-7 space-y-6">
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
@@ -259,7 +268,6 @@ export function CalculatorsView() {
                   </div>
                 </div>
 
-                {/* Ratio Bar */}
                 <div className="pt-5">
                   <div className="flex justify-between text-xs mb-2 font-mono tabular-nums">
                     <span>Principal ({((principal / Math.max(1, totalRepayment)) * 100).toFixed(1)}%)</span>
@@ -278,7 +286,6 @@ export function CalculatorsView() {
                 </div>
               </div>
 
-              {/* Rate Comparison & Loan-vs-Loan Comparison */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Interest Rate &amp; Loan Offer Quick Comparison
@@ -364,7 +371,6 @@ export function CalculatorsView() {
             </div>
           </div>
 
-          {/* Amortization Schedule */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
               <div>
@@ -421,7 +427,7 @@ export function CalculatorsView() {
         </div>
       )}
 
-      {/* H. PREPAYMENT PLANNER */}
+      {/* PREPAYMENT PLANNER */}
       {subTab === 'prepayment' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
@@ -512,77 +518,40 @@ export function CalculatorsView() {
               </div>
             </div>
 
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Normal Repayment vs. Early Repayment
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                  <div className="font-semibold text-slate-700 dark:text-slate-300">Normal Schedule</div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>Remaining Tenure</span>
-                    <span className="font-bold">{prepaymentSim.normalMonths} months</span>
-                  </div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>Total Interest</span>
-                    <span className="font-bold text-amber-600 dark:text-amber-400">
-                      {formatCurrency(prepaymentSim.normalTotalInterest, currency)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>Payoff Date</span>
-                    <span>{prepaymentSim.normalPayoffDate}</span>
-                  </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300">Normal Schedule</div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>Remaining Tenure</span>
+                  <span className="font-bold">{prepaymentSim.normalMonths} months</span>
                 </div>
-
-                <div className="p-4 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                  <div className="font-semibold text-emerald-900 dark:text-emerald-300">With Extra Prepayments</div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>New Tenure</span>
-                    <span className="font-bold">{prepaymentSim.earlyMonths} months</span>
-                  </div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>Total Interest</span>
-                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                      {formatCurrency(prepaymentSim.earlyTotalInterest, currency)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-mono tabular-nums">
-                    <span>New Payoff Date</span>
-                    <span>{prepaymentSim.earlyPayoffDate}</span>
-                  </div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>Total Interest</span>
+                  <span className="font-bold text-amber-600 dark:text-amber-400">
+                    {formatCurrency(prepaymentSim.normalTotalInterest, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>Payoff Date</span>
+                  <span>{prepaymentSim.normalPayoffDate}</span>
                 </div>
               </div>
 
-              {/* Interest Comparison Visual Bars */}
-              <div className="space-y-2 pt-2">
-                <div className="text-xs text-slate-500">Interest Cost Comparison</div>
-                <div className="space-y-2 font-mono text-xs">
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span>Normal Interest</span>
-                      <span>{formatCurrency(prepaymentSim.normalTotalInterest, currency)}</span>
-                    </div>
-                    <div className="w-full h-3 bg-amber-500 rounded-xs" />
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span>Early Repayment Interest</span>
-                      <span>{formatCurrency(prepaymentSim.earlyTotalInterest, currency)}</span>
-                    </div>
-                    <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-700"
-                        style={{
-                          width: `${
-                            prepaymentSim.normalTotalInterest > 0
-                              ? (prepaymentSim.earlyTotalInterest / prepaymentSim.normalTotalInterest) * 100
-                              : 100
-                          }%`,
-                        }}
-                      />
-                    </div>
-                  </div>
+              <div className="p-4 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                <div className="font-semibold text-emerald-900 dark:text-emerald-300">With Extra Prepayments</div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>New Tenure</span>
+                  <span className="font-bold">{prepaymentSim.earlyMonths} months</span>
+                </div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>Total Interest</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatCurrency(prepaymentSim.earlyTotalInterest, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span>New Payoff Date</span>
+                  <span>{prepaymentSim.earlyPayoffDate}</span>
                 </div>
               </div>
             </div>
@@ -590,11 +559,107 @@ export function CalculatorsView() {
         </div>
       )}
 
-      {/* I. INTEREST RATE & OFFER COMPARISON */}
+      {/* MODULE 8: SMART PREDICTION SYSTEM */}
+      {subTab === 'predictions' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <CalendarCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    Smart Portfolio Prediction System
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Forecasts your debt-free date, future interest liability, and year-by-year monthly EMI drop-offs.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-600 dark:text-slate-300">Monthly Rollover Budget:</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={portfolioExtraMonthly}
+                  onChange={(e) => setPortfolioExtraMonthly(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-28 px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+            </div>
+
+            {activeLoans.length === 0 ? (
+              <p className="text-xs text-slate-500 py-8 text-center">
+                Add at least one active loan to generate portfolio debt-free and future EMI burden predictions.
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    <div className="text-xs text-slate-500">Baseline Debt-Free Date</div>
+                    <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+                      {portfolioPrediction.baselineDebtFreeDate}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+                    <div className="text-xs text-emerald-800 dark:text-emerald-300">Avalanche Accelerated Date</div>
+                    <div className="text-lg font-bold font-mono tabular-nums text-emerald-900 dark:text-emerald-200 mt-1">
+                      {portfolioPrediction.acceleratedDebtFreeDate}
+                    </div>
+                    <div className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5 font-mono">
+                      {portfolioPrediction.monthsSavedWithExtra} months faster
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    <div className="text-xs text-slate-500">Projected Future Interest (Base)</div>
+                    <div className="text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+                      {formatCurrency(portfolioPrediction.totalFutureInterestBaseline, currency)}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    <div className="text-xs text-slate-500">Projected Interest Saved</div>
+                    <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+                      {formatCurrency(portfolioPrediction.interestSavedWithExtra, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Year-by-year Future EMI Burden Forecast */}
+                <div className="pt-2 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Future Monthly EMI Burden Timeline
+                  </h3>
+                  <div className="space-y-2.5">
+                    {portfolioPrediction.timeline.slice(0, 12).map((pt) => (
+                      <div key={pt.yearOffset} className="space-y-1">
+                        <div className="flex flex-wrap justify-between text-xs font-mono tabular-nums">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {pt.yearLabel} (Yr +{pt.yearOffset}) · {pt.activeLoanCount} active loan{pt.activeLoanCount === 1 ? '' : 's'}
+                          </span>
+                          <span className="text-slate-700 dark:text-slate-300">
+                            EMI: <strong>{formatCurrency(pt.monthlyEmiBurden, currency)}/mo</strong> · Bal: {formatCurrency(pt.remainingPrincipal, currency)}
+                          </span>
+                        </div>
+                        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-xs overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-700"
+                            style={{ width: `${(pt.monthlyEmiBurden / maxTimelineEmi) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* RATES & OFFERS */}
       {subTab === 'rates' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Add Lender Offer Form */}
             <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
               <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4">
                 Save Lender Offer to Compare
@@ -625,7 +690,7 @@ export function CalculatorsView() {
                     required
                     value={offerLender}
                     onChange={(e) => setOfferLender(e.target.value)}
-                    placeholder="e.g., SBI / Axis / Chase"
+                    placeholder="e.g., SBI / HDFC / Saraswat"
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
@@ -711,7 +776,6 @@ export function CalculatorsView() {
               </form>
             </div>
 
-            {/* Saved Offers Comparison Matrix */}
             <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
               <h2 className="text-base font-bold text-slate-900 dark:text-white mb-1">
                 Saved Loan Offers Comparison
@@ -781,7 +845,6 @@ export function CalculatorsView() {
             </div>
           </div>
 
-          {/* Fixed vs Floating Interest Scenario Simulator */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
             <h2 className="text-base font-bold text-slate-900 dark:text-white mb-1">
               Fixed vs. Floating Rate Scenario Simulator
@@ -876,7 +939,7 @@ export function CalculatorsView() {
         </div>
       )}
 
-      {/* L. MULTI-LOAN COMPARISON */}
+      {/* MULTI-LOAN COMPARISON */}
       {subTab === 'multiloan' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -927,7 +990,7 @@ export function CalculatorsView() {
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
                     <th className="py-2.5 pr-3">Priority Rank</th>
-                    <th className="py-2.5 px-3">Loan &amp; Lender</th>
+                    <th className="py-2.5 px-3">Loan &amp; Bank</th>
                     <th className="py-2.5 px-3 text-right">APR</th>
                     <th className="py-2.5 px-3 text-right">Outstanding Balance</th>
                     <th className="py-2.5 px-3 text-right">Monthly EMI</th>
@@ -955,7 +1018,9 @@ export function CalculatorsView() {
                               </span>
                             )}
                           </div>
-                          <div className="text-slate-500">{m.loan.loanType} · {m.loan.lenderName}</div>
+                          <div className="text-slate-500">
+                            {m.loan.lenderName} ({m.loan.bankCategory || 'Private'}) · {m.loan.loanType}
+                          </div>
                         </td>
                         <td className="py-3.5 px-3 text-right font-semibold">
                           {m.loan.interestRate.toFixed(2)}%
