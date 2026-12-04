@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, financial health baseline, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"]
+        },
+        "monthlyIncome": {
+          "type": "number"
+        },
+        "monthlyLivingExpenses": {
+          "type": "number"
+        },
+        "housingExpense": {
+          "type": "number"
+        },
+        "utilitiesExpense": {
+          "type": "number"
+        },
+        "groceriesExpense": {
+          "type": "number"
+        },
+        "transportExpense": {
+          "type": "number"
+        },
+        "otherExpense": {
+          "type": "number"
+        },
+        "emailRemindersEnabled": {
+          "type": "boolean"
+        },
+        "reminderDaysBefore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "phone",
+        "currency",
+        "monthlyIncome",
+        "monthlyLivingExpenses",
+        "housingExpense",
+        "utilitiesExpense",
+        "groceriesExpense",
+        "transportExpense",
+        "otherExpense",
+        "emailRemindersEnabled",
+        "reminderDaysBefore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Individual loan record with principal, interest rate, tenure, lender info, and repayment schedule metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "loanType": {
+          "type": "string",
+          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
+        },
+        "lenderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "lenderAccountNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "principalAmount": {
+          "type": "number"
+        },
+        "interestRate": {
+          "type": "number"
+        },
+        "rateType": {
+          "type": "string",
+          "enum": ["Fixed", "Floating"]
+        },
+        "tenureMonths": {
+          "type": "number"
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "emiDueDay": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Closed"]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "loanType",
+        "lenderName",
+        "lenderAccountNo",
+        "principalAmount",
+        "interestRate",
+        "rateType",
+        "tenureMonths",
+        "startDate",
+        "emiDueDay",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmiPayment": {
+      "title": "EmiPayment",
+      "description": "Recorded EMI installment or prepayment entry linked to a user's loan.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "installmentNumber": {
+          "type": "number"
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "paidDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "amountPaid": {
+          "type": "number"
+        },
+        "principalComponent": {
+          "type": "number"
+        },
+        "interestComponent": {
+          "type": "number"
+        },
+        "extraPrepayment": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "referenceNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "loanId",
+        "installmentNumber",
+        "dueDate",
+        "paidDate",
+        "amountPaid",
+        "principalComponent",
+        "interestComponent",
+        "extraPrepayment",
+        "paymentMethod",
+        "referenceNo",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "LoanOffer": {
+      "title": "LoanOffer",
+      "description": "Saved lender interest rate offer for side-by-side comparison.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lenderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "loanType": {
+          "type": "string",
+          "enum": ["Personal", "Home", "Education", "Vehicle", "Gold", "Other"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "interestRate": {
+          "type": "number"
+        },
+        "rateType": {
+          "type": "string",
+          "enum": ["Fixed", "Floating"]
+        },
+        "tenureMonths": {
+          "type": "number"
+        },
+        "processingFee": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "lenderName",
+        "loanType",
+        "amount",
+        "interestRate",
+        "rateType",
+        "tenureMonths",
+        "processingFee",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "LoanDocument": {
+      "title": "LoanDocument",
+      "description": "Uploaded loan document (sanction letter, repayment receipt, statement) stored safely within Firestore limits.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Sanction Letter", "Repayment Receipt", "Loan Statement", "Other"]
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "fileSize": {
+          "type": "number"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 980000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "loanId",
+        "title",
+        "category",
+        "fileName",
+        "mimeType",
+        "fileSize",
+        "dataUrl",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile, financial health baseline, and alert settings."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "User-owned loan accounts across categories."
+    },
+    "/emiPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/EmiPayment" },
+      "description": "EMI installment payment ledger linked to an active or closed loan."
+    },
+    "/loanOffers/{offerId}": {
+      "schema": { "$ref": "#/entities/LoanOffer" },
+      "description": "Saved lender rate quotes for comparison."
+    },
+    "/loanDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/LoanDocument" },
+      "description": "Loan-organized sanction letters, receipts, and statements."
+    }
+  }
+}
